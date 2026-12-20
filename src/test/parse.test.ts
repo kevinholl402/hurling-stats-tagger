@@ -34,7 +34,7 @@ describe('parseCall', () => {
     expect(parseCall('number 9 turnover', m)).toMatchObject({ team: 'A', num: 9, action: 'Turnover won' })
   })
   it('tolerates a slightly misheard name and flags it', () => {
-    const p = parseCall('Gilane wide', m)
+    const p = parseCall('Gillanne wide', m)
     expect(p).toMatchObject({ num: 14, action: 'Wide' })
     expect(p.flags.length).toBe(1)
   })
@@ -100,8 +100,56 @@ describe('mishearings', () => {
 describe('bestGuess', () => {
   it('picks the guess that makes sense as a call', async () => {
     const { bestGuess } = await import('../lib/parse')
-    const r = bestGuess(['gill on paint', 'gillane point', 'kill hen point'], match())
+    const r = bestGuess(['jill and pain', 'gillane point', 'kill hen point'], match())
     expect(r.text).toBe('gillane point')
     expect(r.parsed).toMatchObject({ num: 14, action: 'Point', flags: [] })
+  })
+})
+
+describe('Irish names', () => {
+  function irish(): Match {
+    const m = match()
+    const names: Record<number, string> = {
+      2: 'Seán Finn', 3: 'Dan Morrissey', 4: 'Barry Nash', 6: 'Declan Hannon', 8: 'Will O\'Donoghue',
+      10: 'Gearóid Hegarty', 11: 'Cian Lynch', 12: 'Tadhg de Búrca', 13: 'Seán O\'Brien', 15: 'Seamus Flanagan',
+      7: 'Diarmaid Ó hAilpín', 1: 'Nickie Quaid', 5: 'Ruairí Mac Craith', 9: 'Darach Fahy', 14: 'Aaron Gillane',
+    }
+    m.teams.A.players = m.teams.A.players.map(p => ({ ...p, name: names[p.num] ?? '' }))
+    return m
+  }
+  const m = irish()
+  it('reads fadas and Irish spellings', () => {
+    expect(parseCall('Hegarty point', m).num).toBe(10)
+    expect(parseCall('Garrett point', m).num).toBe(10)
+    expect(parseCall('Gerard hook', m).num).toBe(10)
+  })
+  it('matches a first name when no teammate shares it', () => {
+    expect(parseCall('Keane wide', m).num).toBe(11)
+    expect(parseCall('Tiger block', m).num).toBe(12)
+    expect(parseCall('Dermot turnover', m).num).toBe(7)
+    expect(parseCall('Rory tackle', m).num).toBe(5)
+    expect(parseCall('Darragh puckout lost', m)).toMatchObject({ num: 9, action: 'Puckout' })
+  })
+  it('does not guess between two players with the same first name', () => {
+    expect(parseCall('Shawn point', m).num).toBeNull()
+    expect(parseCall('Finn point', m).num).toBe(2)
+    expect(parseCall('O Brien point', m).num).toBe(13)
+    expect(parseCall('Brien point', m).num).toBe(13)
+  })
+  it('reads Irish surname prefixes as they are said', () => {
+    expect(parseCall('Halpin hook', m).num).toBe(7)
+    expect(parseCall('McGrath point', m).num).toBe(5)
+    expect(parseCall('Burke point', m).num).toBe(12)
+    expect(parseCall('de Burca point', m).num).toBe(12)
+  })
+})
+
+describe('call words are not names', () => {
+  it('does not read "over the bar" as Barry', () => {
+    const m = match()
+    m.teams.A.players[3] = { num: 4, name: 'Barry Nash' }
+    expect(parseCall('point over the bar', m).num).toBeNull()
+    expect(parseCall('Gillane over the bar', m).num).toBe(14)
+    expect(parseCall('Barry point', m).num).toBe(4)
   })
 })

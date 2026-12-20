@@ -158,7 +158,7 @@ export default function Setup({ match, matches, update, video, pickVideo, setLin
       <section className="card">
         <h3>How to call it</h3>
         <p className="muted">Say the player, then what happened, then tap where it happened. Names or numbers both work: “Gillane point”, “number 9 wide”, “Fahy puckout lost”, “Lynch turnover”, “Byrnes point free”, “English hook”. For the other team when it's team level only: “{match.teams.B.name} point”.</p>
-        <p className="muted">Small slips are fine: it matches names and call words that sound alike (“gill on” → Gillane, “pint” → point, “pocket” → puckout). It also listens to the mic's other guesses and picks the one that makes sense.</p>
+        <p className="muted">Small slips are fine: it matches names and call words that sound alike (“gill on” → Gillane, “pint” → point, “pocket” → puckout). It knows how Irish names come back from the mic (Gearóid as “Garrett”, Tadhg as “Tiger”, Ó hAilpín as “Halpin”), and a first name works on its own if no teammate shares it. Enter names with their fadas, as on the team sheet. It also listens to the mic's other guesses and picks the one that makes sense.</p>
         <h3>Words it keeps mishearing</h3>
         <p className="muted small">Teach it once and it remembers for every match. You can also do this from Review when a call came out wrong.</p>
         <TaughtWords taught={taught} setTaught={setTaught} />

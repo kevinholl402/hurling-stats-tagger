@@ -1,5 +1,6 @@
 import type { Action, Match, TeamId } from './types'
 import { SHOTS } from './types'
+import { fold, nameParts, spokenForms } from './irish'
 
 /** A word or phrase the mic keeps mishearing, and what was really said. */
 export interface Taught {
@@ -57,6 +58,10 @@ const SOUNDS_LIKE_PAIRS: Record<string, string> = {
   'free 1': 'free won', 'free run': 'free won', '3 won': 'free won',
 }
 
+const CALL_WORDS = new Set(('point points goal goals wide wides puckout puckouts puck out turnover turnovers hook hooked block blocked tackle tackled ' +
+  'free frees won lost conceded save saved saves post short sideline line ball cut penalty pen yellow black red card sent off over the bar a an ' +
+  'from of to in by his her it and number no shot play white flag green net upright crossbar dropped missed miss gave away fouled lose broke theirs').split(' '))
+
 const KEYWORDS = ['point', 'wide', 'hook', 'block', 'tackle', 'goal', 'puckout', 'turnover', 'save', 'post', 'short']
 
 /** A rough sound key: keeps the consonant shape of a word, so "gill on" and "Gillane" match. */
@@ -71,13 +76,30 @@ export function soundKey(word: string): string {
   return (first + rest).replace(/(.)\1+/g, '$1')
 }
 
+/** Every word on the team sheets, so a player called White or Block is not read as a call word. */
 function surnames(match: Match): Set<string> {
   const out = new Set<string>()
   for (const t of ['A', 'B'] as TeamId[])
-    for (const p of match.teams[t].players) {
-      const parts = p.name.toLowerCase().replace(/[^a-z\s]/g, '').split(/\s+/).filter(Boolean)
-      if (parts.length) out.add(parts[parts.length - 1])
+    for (const p of match.teams[t].players) for (const w of fold(p.name).split(' ')) if (w.length > 1) out.add(w)
+  return out
+}
+
+interface NameForm { t: TeamId; num: number; form: string; key: string; base: number; first: boolean }
+
+/** The spellings each player's surname (and first name, where no teammate shares it) may come back as. */
+function nameForms(match: Match, teams: TeamId[]): NameForm[] {
+  const out: NameForm[] = []
+  for (const t of teams) {
+    const players = match.teams[t].players.filter(p => p.name.trim())
+    const firstCount = new Map<string, number>()
+    for (const p of players) { const f = nameParts(p.name).first; if (f) firstCount.set(f, (firstCount.get(f) ?? 0) + 1) }
+    for (const p of players) {
+      const { first, surname } = nameParts(p.name)
+      for (const f of spokenForms(surname)) out.push({ t, num: p.num, form: f, key: soundKey(f), base: surname.length, first: false })
+      if (first && firstCount.get(first) === 1)
+        for (const f of spokenForms(first)) out.push({ t, num: p.num, form: f, key: soundKey(f), base: first.length, first: true })
     }
+  }
   return out
 }
 
@@ -175,35 +197,33 @@ export function parseCall(text: string, match: Match, taught: Taught[] = []): Pa
   let num: number | null = null
   const tokens = s.trim().split(' ')
   // Single words, and pairs joined up, since the mic often splits a name ("gill on").
-  const grams: string[] = [...tokens]
-  for (let i = 0; i + 1 < tokens.length; i++) grams.push(tokens[i] + tokens[i + 1])
+  // Call words ("point", "over the bar") are never read as part of a name.
+  const sheet = surnames(match)
+  const nameish = (w: string) => (sheet.has(w) || !CALL_WORDS.has(w)) && !/\d/.test(w)
+  const grams: string[] = tokens.filter(nameish)
+  for (let i = 0; i + 1 < tokens.length; i++) if (nameish(tokens[i]) && nameish(tokens[i + 1])) grams.push(tokens[i] + tokens[i + 1])
   let best: { t: TeamId; num: number; d: number } | null = null
-  for (const t of ['A', 'B'] as TeamId[]) {
-    if (!tracked(match, t)) continue
-    if (team && team !== t) continue
-    for (const p of match.teams[t].players) {
-      const parts = p.name.toLowerCase().replace(/[^a-z\s]/g, '').split(/\s+/).filter(x => x.length > 1)
-      const surname = parts[parts.length - 1]
-      if (!surname) continue
-      const key = soundKey(surname)
-      for (const g of grams) {
-        if (g.length < 3 || /\d/.test(g)) continue
-        let d = levenshtein(g, surname)
-        const allowed = surname.length >= 7 ? 2 : surname.length >= 5 ? 1 : 0
-        if (d > allowed) {
-          // Sounds the same? Accept it as a looser match.
-          const near = key.length >= 2 && soundKey(g) === key && d <= Math.max(2, Math.ceil(surname.length / 2))
-          if (!near) continue
-          d = allowed + 1
-        }
-        if (!best || d < best.d) best = { t, num: p.num, d }
+  const teams = (['A', 'B'] as TeamId[]).filter(t => tracked(match, t) && (!team || team === t))
+  for (const n of nameForms(match, teams)) {
+    for (const g of grams) {
+      if (g.length < 3 || /\d/.test(g)) continue
+      let d = levenshtein(g, n.form)
+      const allowed = n.base >= 7 ? 2 : n.base >= 5 ? 1 : 0
+      if (d > allowed) {
+        // Sounds the same? Accept it as a looser match.
+        const near = n.key.length >= 2 && g.length >= 4 && soundKey(g) === n.key && d <= Math.max(2, Math.ceil(n.form.length / 2))
+        if (!near) continue
+        d = allowed + 1
       }
+      // A surname wins a tie with a first name.
+      const score = d + (n.first ? 0.5 : 0)
+      if (!best || score < best.d) best = { t: n.t, num: n.num, d: score }
     }
   }
   if (best) {
     team = best.t
     num = best.num
-    if (best.d > 0) flags.push('Name heard slightly differently. Check the player.')
+    if (best.d >= 1) flags.push('Name heard slightly differently. Check the player.')
   }
 
   // A jersey number? Ignore the 65 when it is the shot source.
