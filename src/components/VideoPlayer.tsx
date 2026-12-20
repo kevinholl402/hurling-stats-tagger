@@ -16,6 +16,7 @@ export interface PlayerHandle {
 interface Props {
   source: VideoSource
   controls?: boolean
+  muted?: boolean
   onPlaying?: (playing: boolean) => void
   ref?: Ref<PlayerHandle>
 }
@@ -28,6 +29,8 @@ interface YTPlayer {
   pauseVideo(): void
   getPlayerState(): number
   setPlaybackRate(r: number): void
+  mute(): void
+  unMute(): void
   destroy(): void
 }
 interface YTNamespace {
@@ -62,13 +65,15 @@ const YT_ERRORS: Record<number, string> = {
   153: 'YouTube needs the app opened from its web address, not a saved file.',
 }
 
-export default function VideoPlayer({ source, controls = false, onPlaying, ref }: Props) {
+export default function VideoPlayer({ source, controls = false, muted = false, onPlaying, ref }: Props) {
   const vid = useRef<HTMLVideoElement>(null)
   const holder = useRef<HTMLDivElement>(null)
   const yt = useRef<YTPlayer | null>(null)
   const ytReady = useRef(false)
   const lastT = useRef(0)
   const [error, setError] = useState('')
+  const mutedRef = useRef(muted)
+  mutedRef.current = muted
   const onPlayingRef = useRef(onPlaying)
   onPlayingRef.current = onPlaying
 
@@ -112,7 +117,11 @@ export default function VideoPlayer({ source, controls = false, onPlaying, ref }
         height: '100%',
         playerVars: { playsinline: 1, rel: 0, controls: controls ? 1 : 0, disablekb: 1, origin: location.origin },
         events: {
-          onReady: () => { ytReady.current = true; if (lastT.current) yt.current?.seekTo(lastT.current, true) },
+          onReady: () => {
+            ytReady.current = true
+            if (mutedRef.current) yt.current?.mute()
+            if (lastT.current) yt.current?.seekTo(lastT.current, true)
+          },
           onStateChange: (e: { data: number }) => onPlayingRef.current?.(e.data === 1),
           onError: (e: { data: number }) => setError(YT_ERRORS[e.data] ?? 'YouTube could not play this video.'),
         },
@@ -127,9 +136,14 @@ export default function VideoPlayer({ source, controls = false, onPlaying, ref }
     }
   }, [ytId, controls])
 
+  useEffect(() => {
+    if (source.kind === 'file') { if (vid.current) vid.current.muted = muted }
+    else if (yt.current && ytReady.current) { if (muted) yt.current.mute(); else yt.current.unMute() }
+  }, [muted, source])
+
   if (source.kind === 'file') {
     return (
-      <video ref={vid} src={source.url} className="video" controls={controls}
+      <video ref={vid} src={source.url} className="video" controls={controls} muted={muted}
         onPlay={() => onPlaying?.(true)} onPause={() => onPlaying?.(false)}
         onClick={controls ? undefined : () => { const v = vid.current; if (v) { if (v.paused) void v.play(); else v.pause() } }} />
     )

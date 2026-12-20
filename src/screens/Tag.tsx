@@ -42,6 +42,7 @@ export default function Tag({ match, update, video, pickVideo, setLink, done }: 
   const [quick, setQuick] = useState<Action | null>(null)
   const [quickTeam, setQuickTeam] = useState<TeamId>(match.track === 'B' ? 'B' : 'A')
   const [mic, setMic] = useState(false)
+  const [muted, setMuted] = useState(false)
   const [heard, setHeard] = useState('')
   const [micError, setMicError] = useState('')
   const calls = useRef<PendingCall[]>([])
@@ -133,6 +134,7 @@ export default function Tag({ match, update, video, pickVideo, setLink, done }: 
     if (!l) { setMicError('This browser has no built-in speech recognition. Use Chrome or Edge, or tag with the buttons.'); return }
     listener.current = l
     setMic(true)
+    setMuted(true)
   }
   useEffect(() => () => listener.current?.stop(), [])
 
@@ -151,6 +153,7 @@ export default function Tag({ match, update, video, pickVideo, setLink, done }: 
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       if (e.code === 'Space') { e.preventDefault(); togglePlay() }
       else if (e.code === 'ArrowLeft') { e.preventDefault(); seek(e.shiftKey ? -1 : -5) }
+      else if (e.code === 'KeyM') { e.preventDefault(); setMuted(m => !m) }
       else if (e.code === 'ArrowRight') { e.preventDefault(); seek(e.shiftKey ? 1 : 5) }
     }
     window.addEventListener('keydown', key)
@@ -180,7 +183,7 @@ export default function Tag({ match, update, video, pickVideo, setLink, done }: 
     <div className="tag">
       <section className="col gap grow minw0">
         {video ? (
-          <VideoPlayer ref={vid} source={video} onPlaying={setPlaying} />
+          <VideoPlayer ref={vid} source={video} muted={muted} onPlaying={setPlaying} />
         ) : (
           <div className="video empty">
             <p>Choose the match video to start tagging.</p>
@@ -192,6 +195,7 @@ export default function Tag({ match, update, video, pickVideo, setLink, done }: 
           <button className="btn strong wide" onClick={togglePlay} disabled={!video}>{playing ? '❚❚ Pause' : '▶ Play'}</button>
           <button className="btn" onClick={() => seek(5)} aria-label="Forward 5 seconds">5s ↻</button>
           <button className="btn" onClick={cycleRate}>{rate}× speed</button>
+          <button className="btn" onClick={() => setMuted(m => !m)} aria-pressed={muted} disabled={!video}>{muted ? '🔇 Sound off' : '🔊 Sound on'}</button>
           <div className="seg" role="group" aria-label="Half">
             {([1, 2] as Half[]).map(h => <button key={h} className={half === h ? 'on' : ''} aria-pressed={half === h} onClick={() => setHalf(h)}>{h === 1 ? '1st half' : '2nd half'}</button>)}
           </div>
@@ -213,7 +217,7 @@ export default function Tag({ match, update, video, pickVideo, setLink, done }: 
             ))}
           </div>
         </div>
-        <p className="muted small">Space plays and pauses. Arrow keys skip 5 seconds (hold Shift for 1). Pause whenever you like: each tag gets the video time of your tap.</p>
+        <p className="muted small">Space plays and pauses. Arrow keys skip 5 seconds (hold Shift for 1). M mutes the video; it mutes itself when you start the mic. Pause whenever you like: each tag gets the video time of your tap.</p>
       </section>
 
       <aside className="col gap side">
