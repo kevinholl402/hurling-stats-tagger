@@ -1,5 +1,7 @@
 # Hurling Stats Tagger
 
+Use it at https://kevinholl402.github.io/hurling-stats-tagger/ (Chrome or Edge). Click **Install app** in the top bar to add it to your computer.
+
 Post-match hurling stats from video: watch the match, **say what happened and tap where it happened** on the pitch. The app pairs each spoken call with the nearest tap, stamps it with the video time, and builds team and player stats.
 
 ## Use it
@@ -27,3 +29,9 @@ npm run dev      # local server
 npm test         # unit tests
 npm run build    # single self-contained dist/index.html
 ```
+
+## Video sources
+
+- A video file on your computer, or
+- A YouTube link (Public or Unlisted; Private videos will not play in other apps). The link is saved with the match. YouTube links only play when the app is opened from its web address.
+- Hudl and similar sites do not allow other apps to play their videos: download the match and choose the file.

@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Match } from './lib/types'
 import { loadMatches, newMatch, saveMatches } from './lib/storage'
 import { scoreline } from './lib/stats'
+import type { VideoSource } from './lib/video'
+import { youtubeId } from './lib/video'
+import InstallButton from './components/InstallButton'
 import Setup from './screens/Setup'
 import Tag from './screens/Tag'
 import Review from './screens/Review'
@@ -16,7 +19,7 @@ export default function App() {
   })
   const [currentId, setCurrentId] = useState<string>(() => matches[0].id)
   const [screen, setScreen] = useState<Screen>('setup')
-  const [video, setVideo] = useState<{ url: string; name: string } | null>(null)
+  const [file, setFile] = useState<{ url: string; name: string } | null>(null)
   const [contrast, setContrast] = useState(false)
 
   const match = useMemo(() => matches.find(m => m.id === currentId) ?? matches[0], [matches, currentId])
@@ -30,11 +33,25 @@ export default function App() {
     setMatches(list => list.map(m => (m.id === match.id ? fn(m) : m)))
   }
 
-  function pickVideo(file: File) {
-    if (video) URL.revokeObjectURL(video.url)
-    setVideo({ url: URL.createObjectURL(file), name: file.name })
-    update(m => ({ ...m, videoName: file.name }))
+  function pickVideo(f: File) {
+    if (file) URL.revokeObjectURL(file.url)
+    setFile({ url: URL.createObjectURL(f), name: f.name })
+    update(m => ({ ...m, videoName: f.name, videoUrl: '' }))
   }
+
+  /** Saves a YouTube link with the match. Returns false if it is not a YouTube link. */
+  function setLink(link: string): boolean {
+    if (!youtubeId(link)) return false
+    if (file) URL.revokeObjectURL(file.url)
+    setFile(null)
+    update(m => ({ ...m, videoUrl: link.trim(), videoName: 'YouTube video' }))
+    return true
+  }
+
+  const ytId = match.videoUrl ? youtubeId(match.videoUrl) : null
+  const video: VideoSource | null = useMemo(
+    () => (ytId ? { kind: 'youtube', id: ytId, name: 'YouTube video' } : file ? { kind: 'file', ...file } : null),
+    [ytId, file])
 
   const a = scoreline(match.events, 'A'), b = scoreline(match.events, 'B')
   const tabs: [Screen, string][] = [['setup', 'Setup'], ['tag', 'Tag video'], ['review', 'Review'], ['stats', 'Stats']]
@@ -51,6 +68,7 @@ export default function App() {
             <button key={id} className={'tab' + (screen === id ? ' on' : '')} aria-current={screen === id ? 'page' : undefined} onClick={() => setScreen(id)}>{label}</button>
           ))}
         </nav>
+        <InstallButton />
         <button className="btn ghost" aria-pressed={contrast} onClick={() => setContrast(c => !c)}>High contrast {contrast ? 'on' : 'off'}</button>
         <div className="scorebox" aria-label="Score">
           <span style={{ color: match.teams.A.color }}>{match.teams.A.short} {a.text}</span>
@@ -60,14 +78,14 @@ export default function App() {
       </header>
       <main className="screen">
         {screen === 'setup' && (
-          <Setup match={match} matches={matches} update={update} video={video} pickVideo={pickVideo}
+          <Setup match={match} matches={matches} update={update} video={video} pickVideo={pickVideo} setLink={setLink}
             select={id => setCurrentId(id)}
             create={() => { const m = newMatch(); setMatches(l => [m, ...l]); setCurrentId(m.id) }}
             add={m => { setMatches(l => [m, ...l]); setCurrentId(m.id) }}
             remove={id => setMatches(l => { const rest = l.filter(m => m.id !== id); const next = rest.length ? rest : [newMatch()]; setCurrentId(next[0].id); return next })}
             go={() => setScreen('tag')} />
         )}
-        {screen === 'tag' && <Tag match={match} update={update} video={video} pickVideo={pickVideo} done={() => setScreen('review')} />}
+        {screen === 'tag' && <Tag match={match} update={update} video={video} pickVideo={pickVideo} setLink={setLink} done={() => setScreen('review')} />}
         {screen === 'review' && <Review match={match} update={update} video={video} />}
         {screen === 'stats' && <Stats match={match} />}
       </main>

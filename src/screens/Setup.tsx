@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import type { VideoSource } from '../lib/video'
+import VideoChooser from '../components/VideoChooser'
 import type { Match, TeamId } from '../lib/types'
 import { importMatch } from '../lib/storage'
 import { download, safeFileName } from '../lib/view'
@@ -8,8 +10,9 @@ interface Props {
   match: Match
   matches: Match[]
   update: (fn: (m: Match) => Match) => void
-  video: { url: string; name: string } | null
+  video: VideoSource | null
   pickVideo: (f: File) => void
+  setLink: (link: string) => boolean
   select: (id: string) => void
   create: () => void
   add: (m: Match) => void
@@ -27,7 +30,7 @@ export function parseSheet(text: string): { num: number; name: string }[] {
   return out
 }
 
-export default function Setup({ match, matches, update, video, pickVideo, select, create, add, remove, go }: Props) {
+export default function Setup({ match, matches, update, video, pickVideo, setLink, select, create, add, remove, go }: Props) {
   const [paste, setPaste] = useState<Record<TeamId, string>>({ A: '', B: '' })
   const [msg, setMsg] = useState('')
 
@@ -95,12 +98,8 @@ export default function Setup({ match, matches, update, video, pickVideo, select
           <label className="field">Match name<input value={match.name} onChange={e => update(m => ({ ...m, name: e.target.value }))} /></label>
           <label className="field">Date<input type="date" value={match.date} onChange={e => update(m => ({ ...m, date: e.target.value }))} /></label>
           <div className="field">Video
-            <div className="row gap center">
-              <label className="btn primary">Choose match video
-                <input type="file" accept="video/*" hidden onChange={e => e.target.files?.[0] && pickVideo(e.target.files[0])} />
-              </label>
-              <span className="muted small">{video ? video.name : match.videoName ? `Last used: ${match.videoName} (choose it again to keep tagging)` : 'No video chosen'}</span>
-            </div>
+            <VideoChooser pickVideo={pickVideo} setLink={setLink}
+              current={video ? (video.kind === 'youtube' ? `Using YouTube: ${match.videoUrl}` : `Using ${video.name}`) : match.videoName ? `Last used: ${match.videoName} (choose it again to keep tagging)` : 'No video chosen'} />
           </div>
         </div>
         <div className="col gap">

@@ -56,6 +56,8 @@ export interface Match {
   /** True when team A attacks the right-hand goal in the 1st half. */
   aRightFirst: boolean
   videoName: string
+  /** A YouTube link, kept with the match so it reopens without choosing a file. */
+  videoUrl?: string
   events: MatchEvent[]
 }
 

@@ -1,5 +1,8 @@
 import { useRef, useState } from 'react'
 import Pitch from '../components/Pitch'
+import VideoPlayer from '../components/VideoPlayer'
+import type { PlayerHandle } from '../components/VideoPlayer'
+import type { VideoSource } from '../lib/video'
 import type { Action, Half, Match, MatchEvent, TeamId } from '../lib/types'
 import { ACTIONS, LIMITED, PUCK_RESULTS, SHOTS, SOURCES } from '../lib/types'
 import { tracked } from '../lib/parse'
@@ -10,14 +13,14 @@ import { attackLabels, describe, eventDot, teamColor } from '../lib/view'
 interface Props {
   match: Match
   update: (fn: (m: Match) => Match) => void
-  video: { url: string; name: string } | null
+  video: VideoSource | null
 }
 
 type Filter = 'all' | 'flagged' | 'shots' | 'puckouts' | 'defence'
 const DEFENCE: Action[] = ['Turnover won', 'Turnover lost', 'Hook', 'Block', 'Tackle']
 
 export default function Review({ match, update, video }: Props) {
-  const vid = useRef<HTMLVideoElement>(null)
+  const vid = useRef<PlayerHandle>(null)
   const [half, setHalf] = useState<Half>(1)
   const [filter, setFilter] = useState<Filter>('all')
   const [selId, setSelId] = useState<string | null>(null)
@@ -53,12 +56,12 @@ export default function Review({ match, update, video }: Props) {
 
   function playMoment() {
     if (!sel || !vid.current) return
-    vid.current.currentTime = Math.max(0, sel.t - 4)
-    void vid.current.play()
+    vid.current.seek(sel.t - 4)
+    vid.current.play()
   }
 
   function addMissed() {
-    const t = vid.current?.currentTime ?? sel?.t ?? 0
+    const t = vid.current?.time() ?? sel?.t ?? 0
     const e: MatchEvent = { id: uid(), half, t, team: match.track === 'B' ? 'B' : 'A', num: null, action: null, detail: '', x: null, y: null, said: '', origin: 'manual', flags: ['Added by hand. Set the player and action, then tap where it happened.'] }
     update(m => ({ ...m, events: [...m.events, e] }))
     setSelId(e.id)
@@ -107,7 +110,7 @@ export default function Review({ match, update, video }: Props) {
 
         <aside className="col gap side">
           {video
-            ? <video ref={vid} src={video.url} className="video" controls />
+            ? <VideoPlayer ref={vid} source={video} controls />
             : <p className="muted small card">Choose the video in Setup to watch each moment from here.</p>}
           <div className="card col gap">
             {sel ? (
@@ -156,7 +159,7 @@ export default function Review({ match, update, video }: Props) {
                   <span className="small muted">Time</span>
                   <button className="btn small" onClick={() => patch(x => ({ ...x, t: Math.max(0, x.t - 1) }))}>−1s</button>
                   <button className="btn small" onClick={() => patch(x => ({ ...x, t: x.t + 1 }))}>+1s</button>
-                  {video && <button className="btn small" onClick={() => patch(x => ({ ...x, t: vid.current?.currentTime ?? x.t }))}>Set to video time</button>}
+                  {video && <button className="btn small" onClick={() => patch(x => ({ ...x, t: vid.current?.time() ?? x.t }))}>Set to video time</button>}
                 </div>
                 <div className="row gap">
                   <button className="btn ok grow" onClick={() => patch(x => ({ ...x, flags: [] }))}>Looks right</button>

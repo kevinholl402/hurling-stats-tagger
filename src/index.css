@@ -118,3 +118,6 @@ details summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
   .totals { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .choices { grid-template-columns: 1fr; }
 }
+.video.yt { position: relative; overflow: hidden; }
+.video.yt .ytholder, .video.yt iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.yterror { position: absolute; inset: auto 0 0 0; margin: 0; padding: 10px 14px; background: rgba(0,0,0,.8); color: #ffb26b; font-size: 14px; }

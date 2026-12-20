@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import Pitch from '../components/Pitch'
+import VideoPlayer from '../components/VideoPlayer'
+import type { PlayerHandle } from '../components/VideoPlayer'
+import VideoChooser from '../components/VideoChooser'
+import type { VideoSource } from '../lib/video'
 import type { Action, Half, Match, MatchEvent, TeamId } from '../lib/types'
 import { SHOTS } from '../lib/types'
 import { parseCall, tracked } from '../lib/parse'
@@ -14,8 +18,9 @@ import { fmtTime, teamStats } from '../lib/stats'
 interface Props {
   match: Match
   update: (fn: (m: Match) => Match) => void
-  video: { url: string; name: string } | null
+  video: VideoSource | null
   pickVideo: (f: File) => void
+  setLink: (link: string) => boolean
   done: () => void
 }
 
@@ -28,8 +33,8 @@ const QUICK: [Action, string][] = [
   ['Tackle', 'Tackle'], ['Free won', 'Free won'], ['Free conceded', 'Free conceded'], ['Saved', 'Shot saved'],
 ]
 
-export default function Tag({ match, update, video, pickVideo, done }: Props) {
-  const vid = useRef<HTMLVideoElement>(null)
+export default function Tag({ match, update, video, pickVideo, setLink, done }: Props) {
+  const vid = useRef<PlayerHandle>(null)
   const [half, setHalf] = useState<Half>(1)
   const [playing, setPlaying] = useState(false)
   const [now, setNow] = useState(0)
@@ -45,7 +50,7 @@ export default function Tag({ match, update, video, pickVideo, done }: Props) {
   const matchRef = useRef(match)
   matchRef.current = match
 
-  const vt = () => vid.current?.currentTime ?? 0
+  const vt = () => vid.current?.time() ?? 0
 
   function addEvent(e: MatchEvent) {
     update(m => ({ ...m, events: [...m.events, e] }))
@@ -131,16 +136,12 @@ export default function Tag({ match, update, video, pickVideo, done }: Props) {
   }
   useEffect(() => () => listener.current?.stop(), [])
 
-  function togglePlay() {
-    const v = vid.current
-    if (!v) return
-    if (v.paused) void v.play(); else v.pause()
-  }
-  const seek = (d: number) => { if (vid.current) vid.current.currentTime = Math.max(0, vid.current.currentTime + d) }
+  const togglePlay = () => vid.current?.toggle()
+  const seek = (d: number) => { if (vid.current) { vid.current.seek(vid.current.time() + d); setNow(vid.current.time()) } }
   function cycleRate() {
     const next = rate === 1 ? 0.5 : rate === 0.5 ? 2 : 1
     setRate(next)
-    if (vid.current) vid.current.playbackRate = next
+    vid.current?.setRate(next)
   }
 
   // Keyboard: space plays and pauses, arrows skip.
@@ -179,14 +180,11 @@ export default function Tag({ match, update, video, pickVideo, done }: Props) {
     <div className="tag">
       <section className="col gap grow minw0">
         {video ? (
-          <video ref={vid} src={video.url} className="video" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={togglePlay} />
+          <VideoPlayer ref={vid} source={video} onPlaying={setPlaying} />
         ) : (
           <div className="video empty">
             <p>Choose the match video to start tagging.</p>
-            <label className="btn primary">Choose match video
-              <input type="file" accept="video/*" hidden onChange={e => e.target.files?.[0] && pickVideo(e.target.files[0])} />
-            </label>
-            {match.videoName && <p className="muted small">Last used: {match.videoName}</p>}
+            <VideoChooser pickVideo={pickVideo} setLink={setLink} current={match.videoName ? `Last used: ${match.videoName}` : undefined} />
           </div>
         )}
         <div className="row gap center wrap">
