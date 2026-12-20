@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Match } from './lib/types'
-import { loadMatches, newMatch, saveMatches } from './lib/storage'
+import { loadMatches, loadTaught, newMatch, saveMatches, saveTaught } from './lib/storage'
+import type { Taught } from './lib/parse'
 import { scoreline } from './lib/stats'
 import type { VideoSource } from './lib/video'
 import { youtubeId } from './lib/video'
@@ -21,6 +22,8 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('setup')
   const [file, setFile] = useState<{ url: string; name: string } | null>(null)
   const [contrast, setContrast] = useState(false)
+  const [taught, setTaught] = useState<Taught[]>(loadTaught)
+  useEffect(() => saveTaught(taught), [taught])
 
   const match = useMemo(() => matches.find(m => m.id === currentId) ?? matches[0], [matches, currentId])
 
@@ -78,15 +81,15 @@ export default function App() {
       </header>
       <main className="screen">
         {screen === 'setup' && (
-          <Setup match={match} matches={matches} update={update} video={video} pickVideo={pickVideo} setLink={setLink}
+          <Setup match={match} matches={matches} update={update} video={video} pickVideo={pickVideo} setLink={setLink} taught={taught} setTaught={setTaught}
             select={id => setCurrentId(id)}
             create={() => { const m = newMatch(); setMatches(l => [m, ...l]); setCurrentId(m.id) }}
             add={m => { setMatches(l => [m, ...l]); setCurrentId(m.id) }}
             remove={id => setMatches(l => { const rest = l.filter(m => m.id !== id); const next = rest.length ? rest : [newMatch()]; setCurrentId(next[0].id); return next })}
             go={() => setScreen('tag')} />
         )}
-        {screen === 'tag' && <Tag match={match} update={update} video={video} pickVideo={pickVideo} setLink={setLink} done={() => setScreen('review')} />}
-        {screen === 'review' && <Review match={match} update={update} video={video} />}
+        {screen === 'tag' && <Tag match={match} update={update} taught={taught} video={video} pickVideo={pickVideo} setLink={setLink} done={() => setScreen('review')} />}
+        {screen === 'review' && <Review match={match} update={update} video={video} taught={taught} setTaught={setTaught} />}
         {screen === 'stats' && <Stats match={match} />}
       </main>
     </div>

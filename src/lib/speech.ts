@@ -1,11 +1,12 @@
 // Thin wrapper over the browser's built-in speech recognition (Chrome and Edge).
 // It keeps listening and restarts itself when the browser stops it.
 
-interface RecognitionResultLike { isFinal: boolean; 0: { transcript: string } }
+interface RecognitionResultLike { isFinal: boolean; length: number; [i: number]: { transcript: string } }
 interface RecognitionEventLike { resultIndex: number; results: ArrayLike<RecognitionResultLike> }
 interface RecognitionLike {
   continuous: boolean
   interimResults: boolean
+  maxAlternatives: number
   lang: string
   onresult: ((e: RecognitionEventLike) => void) | null
   onend: (() => void) | null
@@ -28,7 +29,8 @@ export interface Listener {
 }
 
 export function listen(opts: {
-  onFinal: (text: string) => void
+  /** Every guess the browser made for one call, best guess first. */
+  onFinal: (guesses: string[]) => void
   onInterim: (text: string) => void
   onError: (msg: string) => void
 }): Listener | null {
@@ -38,6 +40,7 @@ export function listen(opts: {
   const r = new C()
   r.continuous = true
   r.interimResults = true
+  r.maxAlternatives = 5
   r.lang = 'en-IE'
   r.onresult = e => {
     let interim = ''
@@ -45,7 +48,9 @@ export function listen(opts: {
       const res = e.results[i]
       const text = res[0].transcript.trim()
       if (res.isFinal) {
-        if (text) opts.onFinal(text)
+        const guesses: string[] = []
+        for (let k = 0; k < res.length; k++) { const g = res[k]?.transcript.trim(); if (g && !guesses.includes(g)) guesses.push(g) }
+        if (guesses.length) opts.onFinal(guesses)
       } else interim += text + ' '
     }
     opts.onInterim(interim.trim())

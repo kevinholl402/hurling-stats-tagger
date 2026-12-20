@@ -5,7 +5,8 @@ import type { PlayerHandle } from '../components/VideoPlayer'
 import type { VideoSource } from '../lib/video'
 import type { Action, Half, Match, MatchEvent, TeamId } from '../lib/types'
 import { ACTIONS, LIMITED, PUCK_RESULTS, SHOTS, SOURCES } from '../lib/types'
-import { tracked } from '../lib/parse'
+import { parseCall, tracked } from '../lib/parse'
+import type { Taught } from '../lib/parse'
 import { uid } from '../lib/storage'
 import { isShot, matchTime, lengthOf, LENGTHS, puckoutDepth, shotDistance } from '../lib/stats'
 import { attackLabels, describe, eventDot, teamColor } from '../lib/view'
@@ -14,16 +15,20 @@ interface Props {
   match: Match
   update: (fn: (m: Match) => Match) => void
   video: VideoSource | null
+  taught: Taught[]
+  setTaught: (fn: (t: Taught[]) => Taught[]) => void
 }
 
 type Filter = 'all' | 'flagged' | 'shots' | 'puckouts' | 'defence'
 const DEFENCE: Action[] = ['Turnover won', 'Turnover lost', 'Hook', 'Block', 'Tackle']
 
-export default function Review({ match, update, video }: Props) {
+export default function Review({ match, update, video, taught, setTaught }: Props) {
   const vid = useRef<PlayerHandle>(null)
   const [half, setHalf] = useState<Half>(1)
   const [filter, setFilter] = useState<Filter>('all')
   const [selId, setSelId] = useState<string | null>(null)
+  const [teach, setTeach] = useState<{ heard: string; meant: string } | null>(null)
+  const [taughtMsg, setTaughtMsg] = useState('')
 
   const inHalf = [...match.events].filter(e => e.half === half).sort((a, b) => a.t - b.t)
   const flaggedAll = match.events.filter(e => e.flags.length)
@@ -44,7 +49,30 @@ export default function Review({ match, update, video }: Props) {
 
   function pick(e: MatchEvent) {
     setSelId(e.id)
+    setTeach(null)
+    setTaughtMsg('')
     if (e.half !== half) setHalf(e.half)
+  }
+
+  /** Remembers a misheard word, then reads every call that still needs checking again. */
+  function remember() {
+    if (!teach || !teach.heard.trim() || !teach.meant.trim()) return
+    const word = { heard: teach.heard.trim(), meant: teach.meant.trim() }
+    const next = [...taught.filter(t => t.heard.toLowerCase() !== word.heard.toLowerCase()), word]
+    setTaught(() => next)
+    const changed = new Map<string, MatchEvent>()
+    for (const e of match.events) {
+      if (!e.said || !e.flags.length) continue
+      const p = parseCall(e.said, match, next)
+      const better = (p.action ? 1 : 0) + (p.num !== null ? 1 : 0) - p.flags.length > (e.action ? 1 : 0) + (e.num !== null ? 1 : 0) - e.flags.length
+      if (!better) continue
+      const keep = e.flags.filter(f => f.startsWith('No tap') || f.startsWith('No call'))
+      changed.set(e.id, { ...e, team: p.team, num: p.num, action: p.action, detail: p.detail, flags: [...p.flags, ...keep] })
+    }
+    const fixed = changed.size
+    if (fixed) update(m => ({ ...m, events: m.events.map(e => changed.get(e.id) ?? e) }))
+    setTeach(null)
+    setTaughtMsg(`Remembered “${word.heard}” → ${word.meant}.` + (fixed ? ` Re-read ${fixed} call${fixed > 1 ? 's' : ''}.` : ''))
   }
 
   function nextFlag() {
@@ -120,6 +148,22 @@ export default function Review({ match, update, video }: Props) {
                   <span className="muted small">{where}</span>
                 </div>
                 {sel.said && <p className="said">“{sel.said}”</p>}
+                {sel.said && !teach && <button className="btn small ghost" onClick={() => { setTeach({ heard: sel.said, meant: '' }); setTaughtMsg('') }}>It misheard me: teach it</button>}
+                {teach && (
+                  <div className="col gap teach">
+                    <span className="small muted">Keep only the misheard words on the left, and write what you said on the right. It will remember for every match.</span>
+                    <div className="row gap center">
+                      <input className="txt" aria-label="It heard" value={teach.heard} onChange={e => setTeach({ ...teach, heard: e.target.value })} />
+                      <span className="muted">→</span>
+                      <input className="txt" aria-label="I said" placeholder="e.g. Gillane" value={teach.meant} autoFocus onChange={e => setTeach({ ...teach, meant: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') remember() }} />
+                    </div>
+                    <div className="row gap">
+                      <button className="btn primary" onClick={remember} disabled={!teach.heard.trim() || !teach.meant.trim()}>Remember</button>
+                      <button className="btn ghost" onClick={() => setTeach(null)}>Cancel</button>
+                    </div>
+                  </div>
+                )}
+                {taughtMsg && <p className="okText small" role="status">{taughtMsg}</p>}
                 <button className="btn" onClick={playMoment} disabled={!video}>▶ Watch this moment</button>
                 {sel.flags.map(f => <p key={f} className="flagtext small">{f}</p>)}
                 <div className="row gap">

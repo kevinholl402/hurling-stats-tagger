@@ -1,6 +1,12 @@
 import type { Action, Match, TeamId } from './types'
 import { SHOTS } from './types'
 
+/** A word or phrase the mic keeps mishearing, and what was really said. */
+export interface Taught {
+  heard: string
+  meant: string
+}
+
 export interface Parsed {
   team: TeamId | null
   num: number | null
@@ -25,6 +31,76 @@ export function normalise(text: string): string {
   const words = Object.keys(NUMBER_WORDS).sort((a, b) => b.length - a.length)
   for (const w of words) s = s.split(' ' + w + ' ').join(' ' + NUMBER_WORDS[w] + ' ')
   return s
+}
+
+/**
+ * Common mishearings of the call words. Applied only to words that are not a
+ * surname on the team sheet, so a player called White is still found.
+ */
+const SOUNDS_LIKE: Record<string, string> = {
+  pint: 'point', paint: 'point', joint: 'point', pointe: 'point', appointment: 'point', poynt: 'point',
+  white: 'wide', wild: 'wide', wade: 'wide', wired: 'wide', wise: 'wide', whyd: 'wide', wyatt: 'wide', wides: 'wide',
+  hawk: 'hook', hawks: 'hook', hoop: 'hook', hooked: 'hook', hooks: 'hook', hug: 'hook', huck: 'hook', hok: 'hook',
+  blog: 'block', bloke: 'block', blocks: 'block', bloc: 'block', blocked: 'block', blot: 'block',
+  tickle: 'tackle', tackled: 'tackle', tackles: 'tackle', tactical: 'tackle', taco: 'tackle',
+  pocket: 'puckout', pukeout: 'puckout', puckouts: 'puckout', puck: 'puckout', pucked: 'puckout',
+  gold: 'goal', goals: 'goal', gaol: 'goal', gall: 'goal', bowl: 'goal',
+  safe: 'save', saves: 'save', safed: 'saved',
+  turnovers: 'turnover', turner: 'turnover',
+  posed: 'post', poste: 'post', posts: 'post',
+}
+const SOUNDS_LIKE_PAIRS: Record<string, string> = {
+  'puke out': 'puckout', 'park out': 'puckout', 'pack out': 'puckout', 'pick out': 'puckout', 'book out': 'puckout',
+  'buck out': 'puckout', 'put out': 'puckout', 'pock out': 'puckout', 'puck out': 'puckout', 'puck outs': 'puckout',
+  'turn over': 'turnover', 'torn over': 'turnover', 'turned over': 'turnover', 'tern over': 'turnover',
+  'why did': 'wide', 'side lime': 'sideline', 'sign line': 'sideline', 'sideline': 'sideline',
+  'free 1': 'free won', 'free run': 'free won', '3 won': 'free won',
+}
+
+const KEYWORDS = ['point', 'wide', 'hook', 'block', 'tackle', 'goal', 'puckout', 'turnover', 'save', 'post', 'short']
+
+/** A rough sound key: keeps the consonant shape of a word, so "gill on" and "Gillane" match. */
+export function soundKey(word: string): string {
+  let w = word.toLowerCase().replace(/[^a-z]/g, '')
+  if (!w) return ''
+  w = w.replace(/^kn/, 'n').replace(/^wr/, 'r').replace(/^mc/, 'mac')
+    .replace(/ph/g, 'f').replace(/gh/g, '').replace(/th/g, 't').replace(/dh|bh|mh/g, 'v')
+    .replace(/ck|c|q/g, 'k').replace(/x/g, 'ks').replace(/z/g, 's').replace(/v/g, 'f')
+  const first = /[aeiouy]/.test(w[0]) ? 'a' : w[0]
+  const rest = w.slice(1).replace(/[aeiouyhw]/g, '')
+  return (first + rest).replace(/(.)\1+/g, '$1')
+}
+
+function surnames(match: Match): Set<string> {
+  const out = new Set<string>()
+  for (const t of ['A', 'B'] as TeamId[])
+    for (const p of match.teams[t].players) {
+      const parts = p.name.toLowerCase().replace(/[^a-z\s]/g, '').split(/\s+/).filter(Boolean)
+      if (parts.length) out.add(parts[parts.length - 1])
+    }
+  return out
+}
+
+/** Applies taught words first, then the common mishearings, skipping real surnames. */
+export function translate(s: string, match: Match, taught: Taught[] = []): string {
+  let out = s
+  for (const t of [...taught].sort((a, b) => b.heard.length - a.heard.length)) {
+    const h = normalise(t.heard).trim(), m = normalise(t.meant).trim()
+    if (h && m) out = out.split(' ' + h + ' ').join(' ' + m + ' ')
+  }
+  const names = surnames(match)
+  for (const [h, m] of Object.entries(SOUNDS_LIKE_PAIRS)) out = out.split(' ' + h + ' ').join(' ' + m + ' ')
+  out = ' ' + out.trim().split(' ').map(w => (!names.has(w) && SOUNDS_LIKE[w]) || w).join(' ') + ' '
+  // Still no action word? Try words that sound like one.
+  if (!parseAction(out).action) {
+    out = ' ' + out.trim().split(' ').map(w => {
+      if (names.has(w) || w.length < 3 || /\d/.test(w)) return w
+      const k = soundKey(w)
+      const hit = KEYWORDS.find(kw => soundKey(kw) === k && levenshtein(w, kw) <= 2)
+      return hit ?? w
+    }).join(' ') + ' '
+  }
+  return out
 }
 
 function has(s: string, re: RegExp) {
@@ -83,8 +159,8 @@ export function tracked(match: Match, t: TeamId) {
 }
 
 /** Turns one spoken call into an event's who and what. */
-export function parseCall(text: string, match: Match): Parsed {
-  const s = normalise(text)
+export function parseCall(text: string, match: Match, taught: Taught[] = []): Parsed {
+  const s = translate(normalise(text), match, taught)
   const flags: string[] = []
   let { action, detail } = parseAction(s)
 
@@ -98,6 +174,9 @@ export function parseCall(text: string, match: Match): Parsed {
   // A surname from a tracked team's sheet?
   let num: number | null = null
   const tokens = s.trim().split(' ')
+  // Single words, and pairs joined up, since the mic often splits a name ("gill on").
+  const grams: string[] = [...tokens]
+  for (let i = 0; i + 1 < tokens.length; i++) grams.push(tokens[i] + tokens[i + 1])
   let best: { t: TeamId; num: number; d: number } | null = null
   for (const t of ['A', 'B'] as TeamId[]) {
     if (!tracked(match, t)) continue
@@ -106,11 +185,18 @@ export function parseCall(text: string, match: Match): Parsed {
       const parts = p.name.toLowerCase().replace(/[^a-z\s]/g, '').split(/\s+/).filter(x => x.length > 1)
       const surname = parts[parts.length - 1]
       if (!surname) continue
-      for (const tok of tokens) {
-        if (tok.length < 3) continue
-        const d = levenshtein(tok, surname)
+      const key = soundKey(surname)
+      for (const g of grams) {
+        if (g.length < 3 || /\d/.test(g)) continue
+        let d = levenshtein(g, surname)
         const allowed = surname.length >= 7 ? 2 : surname.length >= 5 ? 1 : 0
-        if (d <= allowed && (!best || d < best.d)) best = { t, num: p.num, d }
+        if (d > allowed) {
+          // Sounds the same? Accept it as a looser match.
+          const near = key.length >= 2 && soundKey(g) === key && d <= Math.max(2, Math.ceil(surname.length / 2))
+          if (!near) continue
+          d = allowed + 1
+        }
+        if (!best || d < best.d) best = { t, num: p.num, d }
       }
     }
   }
@@ -147,4 +233,17 @@ export function parseCall(text: string, match: Match): Parsed {
   if (action === 'Saved' && num === 1) action = 'Save'
   if (action && !SHOTS.includes(action) && action !== 'Puckout') detail = ''
   return { team, num, action, detail, flags }
+}
+
+/** Of the browser's guesses for one call, picks the one that reads best as a call. */
+export function bestGuess(guesses: string[], match: Match, taught: Taught[] = []): { text: string; parsed: Parsed } {
+  let best: { text: string; parsed: Parsed; score: number } | null = null
+  guesses.forEach((text, i) => {
+    const p = parseCall(text, match, taught)
+    // Prefer an action and a player; few flags; ties go to the browser's own order.
+    const score = (p.action ? 4 : 0) + (p.num !== null ? 3 : 0) + (p.team ? 1 : 0) - p.flags.length - i * 0.1
+    if (!best || score > best.score) best = { text, parsed: p, score }
+  })
+  const b = best as unknown as { text: string; parsed: Parsed } | null
+  return b ?? { text: '', parsed: parseCall('', match, taught) }
 }

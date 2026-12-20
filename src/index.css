@@ -122,3 +122,9 @@ details summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 .video.yt .ytholder, .video.yt iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .yterror { position: absolute; inset: auto 0 0 0; margin: 0; padding: 10px 14px; background: rgba(0,0,0,.8); color: #ffb26b; font-size: 14px; }
 .card.attention { box-shadow: inset 0 0 0 2px #e0a21f; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 999px; background: var(--panel2, rgba(255,255,255,.08)); font-size: 14px; }
+.chipx { border: 0; background: transparent; color: inherit; font-size: 16px; cursor: pointer; padding: 0 4px; }
+.teach { padding: 10px; border-radius: 10px; background: var(--panel2); }
+.txt { height: 40px; min-width: 0; border-radius: 8px; border: 1px solid var(--border); background: var(--panel2); color: var(--text); padding: 0 10px; font-size: 15px; }
+.teach .txt { flex: 1 1 0; }

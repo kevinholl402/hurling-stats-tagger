@@ -6,7 +6,8 @@ import VideoChooser from '../components/VideoChooser'
 import type { VideoSource } from '../lib/video'
 import type { Action, Half, Match, MatchEvent, TeamId } from '../lib/types'
 import { SHOTS } from '../lib/types'
-import { parseCall, tracked } from '../lib/parse'
+import { bestGuess, parseCall, tracked } from '../lib/parse'
+import type { Taught } from '../lib/parse'
 import { callForTap, expired, tapForCall, withoutFlag } from '../lib/pair'
 import type { PendingCall, Waiting } from '../lib/pair'
 import { listen, speechSupported } from '../lib/speech'
@@ -18,6 +19,7 @@ import { fmtTime, matchTime, teamStats } from '../lib/stats'
 interface Props {
   match: Match
   update: (fn: (m: Match) => Match) => void
+  taught: Taught[]
   video: VideoSource | null
   pickVideo: (f: File) => void
   setLink: (link: string) => boolean
@@ -33,7 +35,7 @@ const QUICK: [Action, string][] = [
   ['Tackle', 'Tackle'], ['Free won', 'Free won'], ['Free conceded', 'Free conceded'], ['Saved', 'Shot saved'],
 ]
 
-export default function Tag({ match, update, video, pickVideo, setLink, done }: Props) {
+export default function Tag({ match, update, taught, video, pickVideo, setLink, done }: Props) {
   const vid = useRef<PlayerHandle>(null)
   const [half, setHalf] = useState<Half>(1)
   const [playing, setPlaying] = useState(false)
@@ -50,6 +52,8 @@ export default function Tag({ match, update, video, pickVideo, setLink, done }: 
   const listener = useRef<Listener | null>(null)
   const matchRef = useRef(match)
   matchRef.current = match
+  const taughtRef = useRef(taught)
+  taughtRef.current = taught
 
   const vt = () => vid.current?.time() ?? 0
 
@@ -61,7 +65,7 @@ export default function Tag({ match, update, video, pickVideo, setLink, done }: 
   }
 
   function fromCall(text: string): Pick<MatchEvent, 'team' | 'num' | 'action' | 'detail' | 'flags' | 'said'> {
-    const p = parseCall(text, matchRef.current)
+    const p = parseCall(text, matchRef.current, taughtRef.current)
     return { team: p.team, num: p.num, action: p.action, detail: p.detail, flags: p.flags, said: text }
   }
 
@@ -89,7 +93,8 @@ export default function Tag({ match, update, video, pickVideo, setLink, done }: 
     if (mic) waiting.current.push({ id, wall })
   }
 
-  function onCall(text: string) {
+  function onCall(guesses: string[]) {
+    const text = bestGuess(guesses, matchRef.current, taughtRef.current).text
     setHeard(text)
     const wall = Date.now()
     const w = tapForCall(waiting.current, wall)

@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { VideoSource } from '../lib/video'
 import VideoChooser from '../components/VideoChooser'
+import TaughtWords from '../components/TaughtWords'
+import type { Taught } from '../lib/parse'
 import type { Match, TeamId } from '../lib/types'
 import { importMatch } from '../lib/storage'
 import { download, safeFileName } from '../lib/view'
@@ -13,6 +15,8 @@ interface Props {
   video: VideoSource | null
   pickVideo: (f: File) => void
   setLink: (link: string) => boolean
+  taught: Taught[]
+  setTaught: (fn: (t: Taught[]) => Taught[]) => void
   select: (id: string) => void
   create: () => void
   add: (m: Match) => void
@@ -30,7 +34,7 @@ export function parseSheet(text: string): { num: number; name: string }[] {
   return out
 }
 
-export default function Setup({ match, matches, update, video, pickVideo, setLink, select, create, add, remove, go }: Props) {
+export default function Setup({ match, matches, update, video, pickVideo, setLink, taught, setTaught, select, create, add, remove, go }: Props) {
   const [paste, setPaste] = useState<Record<TeamId, string>>({ A: '', B: '' })
   const [msg, setMsg] = useState('')
 
@@ -154,7 +158,11 @@ export default function Setup({ match, matches, update, video, pickVideo, setLin
       <section className="card">
         <h3>How to call it</h3>
         <p className="muted">Say the player, then what happened, then tap where it happened. Names or numbers both work: “Gillane point”, “number 9 wide”, “Fahy puckout lost”, “Lynch turnover”, “Byrnes point free”, “English hook”. For the other team when it's team level only: “{match.teams.B.name} point”.</p>
-        <button className="btn primary" onClick={go}>Go to tagging</button>
+        <p className="muted">Small slips are fine: it matches names and call words that sound alike (“gill on” → Gillane, “pint” → point, “pocket” → puckout). It also listens to the mic's other guesses and picks the one that makes sense.</p>
+        <h3>Words it keeps mishearing</h3>
+        <p className="muted small">Teach it once and it remembers for every match. You can also do this from Review when a call came out wrong.</p>
+        <TaughtWords taught={taught} setTaught={setTaught} />
+        <button className="btn primary" style={{ marginTop: 14 }} onClick={go}>Go to tagging</button>
       </section>
     </div>
   )

@@ -49,3 +49,19 @@ export function importMatch(text: string): Match {
   }
   return { ...m, id: uid() }
 }
+
+const TAUGHT_KEY = 'hurling-stats-tagger.taught.v1'
+
+/** Words the user taught the app (kept across all matches on this computer). */
+export function loadTaught(): { heard: string; meant: string }[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(TAUGHT_KEY) ?? '[]')
+    return Array.isArray(list) ? list.filter(t => t && typeof t.heard === 'string' && typeof t.meant === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+export function saveTaught(list: { heard: string; meant: string }[]): void {
+  try { localStorage.setItem(TAUGHT_KEY, JSON.stringify(list)) } catch { /* ignore */ }
+}

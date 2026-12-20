@@ -70,3 +70,38 @@ describe('parseCall', () => {
     expect(parseCall('Quaid save', m).action).toBe('Save')
   })
 })
+
+describe('mishearings', () => {
+  const m = match()
+  it('joins a name the mic split in two', () => {
+    expect(parseCall('gill on point', m)).toMatchObject({ num: 14, action: 'Point' })
+    expect(parseCall('Hagerty hook', m)).toMatchObject({ num: 7, action: 'Hook' })
+    expect(parseCall('burns tackle', m)).toMatchObject({ num: 5, action: 'Tackle' })
+  })
+  it('reads action words that sound alike', () => {
+    expect(parseCall('Gillane pint', m).action).toBe('Point')
+    expect(parseCall('Lynch hawk', m).action).toBe('Hook')
+    expect(parseCall('Quaid pocket lost', m)).toMatchObject({ num: 1, action: 'Puckout', detail: 'Lost' })
+    expect(parseCall('Quaid park out', m).action).toBe('Puckout')
+    expect(parseCall('Lynch turn over', m).action).toBe('Turnover won')
+    expect(parseCall('Galway white', m)).toMatchObject({ team: 'B', action: 'Wide' })
+  })
+  it('keeps a real surname that sounds like a call word', () => {
+    const w = match()
+    w.teams.A.players[10] = { num: 11, name: 'Kevin White' }
+    expect(parseCall('White point', w)).toMatchObject({ num: 11, action: 'Point' })
+  })
+  it('uses words the user taught it', () => {
+    const taught = [{ heard: 'kill hen', meant: 'Gillane' }, { heard: 'the bar', meant: 'point' }]
+    expect(parseCall('kill hen over the bar', m, taught)).toMatchObject({ num: 14, action: 'Point' })
+  })
+})
+
+describe('bestGuess', () => {
+  it('picks the guess that makes sense as a call', async () => {
+    const { bestGuess } = await import('../lib/parse')
+    const r = bestGuess(['gill on paint', 'gillane point', 'kill hen point'], match())
+    expect(r.text).toBe('gillane point')
+    expect(r.parsed).toMatchObject({ num: 14, action: 'Point', flags: [] })
+  })
+})

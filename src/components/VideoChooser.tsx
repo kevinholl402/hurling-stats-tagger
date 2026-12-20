@@ -22,7 +22,7 @@ export default function VideoChooser({ pickVideo, setLink, current }: Props) {
           <input type="file" accept="video/*" hidden onChange={e => e.target.files?.[0] && pickVideo(e.target.files[0])} />
         </label>
         <span className="muted small">or</span>
-        <input className="grow" type="url" placeholder="Paste a YouTube link" aria-label="YouTube link" value={link}
+        <input className="txt grow" type="url" placeholder="Paste a YouTube link" aria-label="YouTube link" value={link}
           onChange={e => setLinkText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') use() }} />
         <button className="btn" onClick={use} disabled={!link.trim()}>Use link</button>
       </div>
