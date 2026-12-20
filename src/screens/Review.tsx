@@ -116,7 +116,7 @@ export default function Review({ match, update, video, taught, setTaught, backup
 
   return (
     <div className="review">
-      <BackupNudge b={backup} when="Full time" />
+      {match.events.length > 0 && <BackupNudge b={backup} when="Full time" />}
       <div className="row gap wrap center">
         <div className="seg" role="group" aria-label="Half">
           {([1, 2] as Half[]).map(h => <button key={h} className={half === h ? 'on' : ''} aria-pressed={half === h} onClick={() => { setHalf(h); setSelId(null) }}>{h === 1 ? '1st half' : '2nd half'}</button>)}
@@ -137,12 +137,12 @@ export default function Review({ match, update, video, taught, setTaught, backup
           : <span className="push okText bold">Nothing left to check.</span>}
       </div>
 
-      <div className="timeline" aria-label="Timeline">
+      {shown.length > 0 && <div className="timeline" aria-label="Timeline">
         {shown.map(e => (
           <button key={e.id} className={'mark' + (e.id === selId ? ' sel' : '')} title={`${matchTime(match, e.half, e.t)} ${describe(match, e)}`} aria-label={`${matchTime(match, e.half, e.t)} ${describe(match, e)}`}
             style={{ left: `calc(${Math.min(e.t / lastT, 1)} * (100% - 16px) + 2px)`, background: e.flags.length ? '#e07a1f' : teamColor(match, e.team) }} onClick={() => pick(e)} />
         ))}
-      </div>
+      </div>}
 
       <div className="review-main">
         <div className="col gap grow minw0">

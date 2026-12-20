@@ -3,14 +3,14 @@ import type { Backup } from '../lib/useBackup'
 const clock = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
 /** Top-bar backup button: shows whether the work is safe, and sets up or makes a backup. */
-export default function BackupStatus({ b }: { b: Backup }) {
+export default function BackupStatus({ b, hasEvents }: { b: Backup; hasEvents: boolean }) {
   if (b.mode === 'on') {
     return <span className="backup ok" title={`Every change is saved to ${b.fileName}`}>✓ Backed up{b.savedAt ? ` ${clock(b.savedAt)}` : ''}</span>
   }
   if (b.mode === 'reconnect') {
     return <button className="btn warn" onClick={() => void b.reconnect()} title="The browser needs your OK again to keep writing the backup file">Turn backup back on</button>
   }
-  const risky = b.unsaved > 0
+  const risky = hasEvents && b.unsaved > 0
   return (
     <button className={'btn ' + (risky ? 'warn' : 'ghost')} onClick={() => (b.auto ? void b.setUp() : b.downloadNow())}
       title={b.auto ? 'Choose a file and the app keeps it up to date after every change' : 'Download a backup of every match'}>

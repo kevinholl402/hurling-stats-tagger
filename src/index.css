@@ -160,3 +160,33 @@ details summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
   .rp-break { break-before: page; }
   section { break-inside: avoid; }
 }
+
+/* Setup steps */
+.matchbar { align-items: flex-end; }
+.matchbar .field { max-width: 420px; }
+.menu { position: relative; }
+.menu > summary { list-style: none; cursor: pointer; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menupanel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 10px; min-width: 260px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.menupanel .btn { width: 100%; justify-content: flex-start; text-align: left; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.step { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--border); background: var(--panel); color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.step.on { border-color: var(--accent); color: var(--text); }
+.step.done { color: var(--text); }
+.stepnum { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--panel2); font-size: 13px; flex: none; }
+.step.on .stepnum { background: var(--accent); color: #1a1205; }
+.step.done .stepnum { background: var(--ok); color: #fff; }
+.stepcard { max-width: 980px; width: 100%; }
+.stepcard h2 { margin: 0; font-size: 22px; }
+.row.end { justify-content: flex-end; }
+.row.between { justify-content: space-between; }
+.ready { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 16px; }
+.ready .ok { color: #8fe0b0; }
+.ready .todo { color: var(--flag); }
+.btn.big { font-size: 18px; padding: 14px 24px; }
+details > summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 700px) { .steps { grid-template-columns: repeat(2, 1fr); } }
+.steps { max-width: 980px; }
+.iconbtn { min-width: 44px; font-size: 18px; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--text); text-decoration: underline; font: inherit; cursor: pointer; }
+.slim { margin: 0; }

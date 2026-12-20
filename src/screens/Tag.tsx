@@ -48,6 +48,7 @@ export default function Tag({ match, update, taught, backup, claude, video, pick
   const [now, setNow] = useState(0)
   const [rate, setRate] = useState(1)
   const [quick, setQuick] = useState<Action | null>(null)
+  const [showButtons, setShowButtons] = useState(false)
   const [quickTeam, setQuickTeam] = useState<TeamId>(match.track === 'B' ? 'B' : 'A')
   const [mic, setMic] = useState(false)
   const [muted, setMuted] = useState(false)
@@ -212,28 +213,22 @@ export default function Tag({ match, update, taught, backup, claude, video, pick
           <button className="btn" onClick={() => seek(-5)} aria-label="Back 5 seconds">↺ 5s</button>
           <button className="btn strong wide" onClick={togglePlay} disabled={!video}>{playing ? '❚❚ Pause' : '▶ Play'}</button>
           <button className="btn" onClick={() => seek(5)} aria-label="Forward 5 seconds">5s ↻</button>
-          <button className="btn" onClick={cycleRate}>{rate}× speed</button>
-          <button className="btn" onClick={() => setMuted(m => !m)} aria-pressed={muted} disabled={!video}>{muted ? '🔇 Sound off' : '🔊 Sound on'}</button>
+          <button className="btn ghost" onClick={cycleRate} title="Playback speed">{rate}×</button>
+          <button className="btn ghost" onClick={() => setMuted(m => !m)} aria-pressed={muted} disabled={!video} title={muted ? 'Sound off (M)' : 'Sound on (M)'} aria-label={muted ? 'Sound off' : 'Sound on'}>{muted ? '🔇' : '🔊'}</button>
           <div className="seg" role="group" aria-label="Half">
             {([1, 2] as Half[]).map(h => <button key={h} className={half === h ? 'on' : ''} aria-pressed={half === h} onClick={() => setHalf(h)}>{h === 1 ? '1st half' : '2nd half'}</button>)}
           </div>
           <span className="clock" title={start === undefined ? 'Video time' : `Video time ${fmtTime(now)}`}>{matchTime(match, half, now)}</span>
         </div>
-        {half === 2 && <BackupNudge b={backup} when="Half time" />}
-        <div className={'card row gap center wrap' + (start === undefined ? ' attention' : '')}>
-          {start === undefined ? (
-            <>
-              <span className="grow small">Play to the <strong>{half === 1 ? '1st' : '2nd'} half throw-in</strong>, pause on it and mark it, so tags show the match clock instead of the video time.</span>
-              <button className="btn primary" onClick={markThrowIn} disabled={!video}>⚑ Mark {half === 1 ? '1st' : '2nd'} half throw-in</button>
-            </>
-          ) : (
-            <>
-              <span className="grow small">{half === 1 ? '1st' : '2nd'} half throw-in at video {fmtTime(start)}. Clock shows match time.</span>
-              <button className="btn small" onClick={() => vid.current?.seek(start)}>Go to throw-in</button>
-              <button className="btn small" onClick={markThrowIn}>Set to now</button>
-            </>
-          )}
-        </div>
+        {half === 2 && match.events.length > 0 && <BackupNudge b={backup} when="Half time" />}
+        {start === undefined ? (
+          <div className="card row gap center wrap attention">
+            <span className="grow small">First, play to the <strong>{half === 1 ? '1st' : '2nd'} half throw-in</strong>, pause and press the button, so times show the match clock.</span>
+            <button className="btn primary" onClick={markThrowIn} disabled={!video}>⚑ Mark {half === 1 ? '1st' : '2nd'} half throw-in</button>
+          </div>
+        ) : (
+          <p className="small muted slim">⚑ Throw-in marked at video {fmtTime(start)}. <button className="linkbtn" onClick={() => vid.current?.seek(start)}>Go to it</button> · <button className="linkbtn" onClick={markThrowIn}>Move it to now</button></p>
+        )}
         <div className="card mic">
           <button className={'btn ' + (mic ? 'live' : 'primary')} onClick={toggleMic} aria-pressed={mic}>{mic ? '● Mic on: tap to stop' : '🎙 Start microphone'}</button>
           <div className="heard">
@@ -247,31 +242,36 @@ export default function Tag({ match, update, taught, backup, claude, video, pick
             {ai.error || (ai.busy > 0 ? `Claude is reading ${ai.busy} unclear call${ai.busy === 1 ? '' : 's'}…` : `Claude has filled in ${ai.fixed} unclear call${ai.fixed === 1 ? '' : 's'}.`)}
           </p>
         )}
-        <div className="card">
-          <div className="row between small muted bold"><span>RUNNING TOTALS</span><span><span style={{ color: match.teams.A.color }}>{match.teams.A.short}</span> · <span style={{ color: match.teams.B.color }}>{match.teams.B.short}</span></span></div>
-          <div className="totals">
+        <details className="card">
+          <summary>Running totals</summary>
+          <div className="totals" style={{ marginTop: 10 }}>
             {totals.map(([l, a, b]) => (
               <div key={l} className="tile"><span className="small muted">{l}</span><strong><span style={{ color: match.teams.A.color }}>{a}</span> · <span style={{ color: match.teams.B.color }}>{b}</span></strong></div>
             ))}
           </div>
-        </div>
-        <p className="muted small">Space plays and pauses. Arrow keys skip 5 seconds (hold Shift for 1). M mutes the video; it mutes itself when you start the mic. Pause whenever you like: each tag gets the video time of your tap.</p>
+        </details>
+        <details>
+          <summary className="small muted">Keyboard shortcuts</summary>
+          <p className="muted small">Space plays and pauses. Arrow keys skip 5 seconds (hold Shift for 1). M mutes the video; it mutes itself when you start the mic. Pause whenever you like: each tag gets the video time of your tap.</p>
+        </details>
       </section>
 
       <aside className="col gap side">
         <Pitch dots={recent.slice(0, 12).map(e => eventDot(match, e)).filter(d => d !== null)} onTap={onTap} leftLabel={labels.left} rightLabel={labels.right} />
-        <div className="row gap center wrap">
-          <span className="small muted">Button tags for:</span>
-          <div className="seg" role="group" aria-label="Team for button tags">
-            {(['A', 'B'] as TeamId[]).map(t => <button key={t} className={quickTeam === t ? 'on' : ''} aria-pressed={quickTeam === t} onClick={() => setQuickTeam(t)}>{match.teams[t].name}</button>)}
+        <p className="small">{quick ? <strong>Now tap the pitch where the {quick.toLowerCase()} happened.</strong> : 'Say who and what, then tap where it happened.'}</p>
+        <details className="card" open={showButtons || !!quick} onToggle={e => setShowButtons((e.target as HTMLDetailsElement).open)}>
+          <summary>Tag with a button instead</summary>
+          <div className="col gap" style={{ marginTop: 10 }}>
+            <div className="seg" role="group" aria-label="Team for button tags">
+              {(['A', 'B'] as TeamId[]).map(t => <button key={t} className={quickTeam === t ? 'on' : ''} aria-pressed={quickTeam === t} onClick={() => setQuickTeam(t)}>{match.teams[t].name}</button>)}
+            </div>
+            <div className="quick">
+              {QUICK.filter(([a]) => tracked(match, quickTeam) || ['Point', 'Goal', 'Wide', 'Puckout'].includes(a)).map(([a, l]) => (
+                <button key={a} className={'btn' + (quick === a ? ' strong' : '')} aria-pressed={quick === a} onClick={() => setQuick(q => (q === a ? null : a))}>{l}</button>
+              ))}
+            </div>
           </div>
-        </div>
-        <div className="quick">
-          {QUICK.filter(([a]) => tracked(match, quickTeam) || ['Point', 'Goal', 'Wide', 'Puckout'].includes(a)).map(([a, l]) => (
-            <button key={a} className={'btn' + (quick === a ? ' strong' : '')} aria-pressed={quick === a} onClick={() => setQuick(q => (q === a ? null : a))}>{l}</button>
-          ))}
-        </div>
-        <p className="small muted">{quick ? `Now tap the pitch where the ${quick.toLowerCase()} happened.` : 'Say it and tap the pitch. Or pick a button first, then tap.'}</p>
+        </details>
         <div className="feed">
           {recent.length === 0 && <p className="muted">Nothing tagged in this half yet.</p>}
           {recent.slice(0, 40).map(e => (

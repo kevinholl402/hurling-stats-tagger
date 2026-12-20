@@ -81,8 +81,8 @@ export default function App() {
           ))}
         </nav>
         <InstallButton />
-        <BackupStatus b={backup} />
-        <button className="btn ghost" aria-pressed={contrast} onClick={() => setContrast(c => !c)}>High contrast {contrast ? 'on' : 'off'}</button>
+        <BackupStatus b={backup} hasEvents={matches.some(m => m.events.length > 0)} />
+        <button className="btn ghost iconbtn" aria-pressed={contrast} aria-label="High contrast for bright light" title="High contrast for bright light" onClick={() => setContrast(c => !c)}>{contrast ? '☀ On' : '☀'}</button>
         <div className="scorebox" aria-label="Score">
           <span style={{ color: match.teams.A.color }}>{match.teams.A.short} {a.text}</span>
           <span className="muted"> – </span>
