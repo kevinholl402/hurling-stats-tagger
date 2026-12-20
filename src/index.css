@@ -131,3 +131,32 @@ details summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 .backup { font-size: 14px; font-weight: 600; white-space: nowrap; }
 .backup.ok { color: #6fd39a; }
 .btn.warn { background: #6b4210; border-color: #e0a21f; color: #ffe2b0; }
+
+/* Match report: a white page that prints cleanly */
+.report-wrap { display: flex; flex-direction: column; gap: 14px; align-items: center; }
+.report-wrap > .row { width: 100%; max-width: 1000px; align-items: center; }
+.report { background: #fff; color: #17211b; width: 100%; max-width: 1000px; padding: 32px 36px; border-radius: 6px; display: flex; flex-direction: column; gap: 18px; }
+.report h1 { margin: 0; font-size: 26px; }
+.report h2 { margin: 0 0 8px; font-size: 15px; text-transform: uppercase; letter-spacing: .04em; color: #3b5446; }
+.rp-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; border-bottom: 3px solid #17211b; padding-bottom: 12px; }
+.rp-score { display: flex; align-items: baseline; gap: 10px; font-size: 18px; font-weight: 700; flex-wrap: wrap; }
+.rp-score strong { font-size: 26px; color: #17211b; }
+.rp-muted { color: #5d6f64; }
+.rp-warn { margin: 0; padding: 8px 12px; background: #fff1dc; border-left: 4px solid #e0a21f; }
+.rp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.rp-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.rp-table th, .rp-table td { padding: 5px 6px; border-bottom: 1px solid #dde5e0; text-align: center; }
+.rp-table td:first-child, .rp-table th:first-child, .rp-table .left { text-align: left; }
+.rp-notes { margin: 0 0 14px; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.report .small { font-size: 12px; }
+@media (max-width: 800px) { .rp-grid { grid-template-columns: 1fr; } }
+@media print {
+  @page { size: A4; margin: 10mm; }
+  html, body, #root, .app, .screen, .report-wrap { background: #fff !important; min-height: 0 !important; height: auto !important; }
+  .topbar, .noprint { display: none !important; }
+  .screen { padding: 0 !important; }
+  .report { padding: 0; max-width: none; border-radius: 0; }
+  .rp-grid { grid-template-columns: 1fr 1fr; }
+  .rp-break { break-before: page; }
+  section { break-inside: avoid; }
+}

@@ -13,8 +13,9 @@ import Setup from './screens/Setup'
 import Tag from './screens/Tag'
 import Review from './screens/Review'
 import Stats from './screens/Stats'
+import Report from './screens/Report'
 
-type Screen = 'setup' | 'tag' | 'review' | 'stats'
+type Screen = 'setup' | 'tag' | 'review' | 'stats' | 'report'
 
 export default function App() {
   const [matches, setMatches] = useState<Match[]>(() => {
@@ -99,7 +100,8 @@ export default function App() {
         )}
         {screen === 'tag' && <Tag match={match} update={update} taught={taught} backup={backup} video={video} pickVideo={pickVideo} setLink={setLink} done={() => setScreen('review')} />}
         {screen === 'review' && <Review match={match} update={update} video={video} taught={taught} setTaught={setTaught} backup={backup} />}
-        {screen === 'stats' && <Stats match={match} />}
+        {screen === 'stats' && <Stats match={match} report={() => setScreen('report')} />}
+        {screen === 'report' && <Report match={match} back={() => setScreen('stats')} />}
       </main>
     </div>
   )

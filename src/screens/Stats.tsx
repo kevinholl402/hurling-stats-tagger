@@ -7,7 +7,7 @@ import { attackLabels, download, eventDot, normaliseForMap, safeFileName } from 
 
 type Tab = 'team' | 'players' | 'shots' | 'puckouts'
 
-export default function Stats({ match }: { match: Match }) {
+export default function Stats({ match, report }: { match: Match; report: () => void }) {
   const [tab, setTab] = useState<Tab>('team')
   const [half, setHalf] = useState<0 | 1 | 2>(0)
   const [mapTeam, setMapTeam] = useState<TeamId | 'both'>('both')
@@ -53,7 +53,8 @@ export default function Stats({ match }: { match: Match }) {
             <button key={h} className={half === h ? 'on' : ''} aria-pressed={half === h} onClick={() => setHalf(h)}>{l}</button>
           ))}
         </div>
-        <button className="btn push" onClick={() => download(safeFileName(match.name) + '.csv', toCsv(match), 'text/csv')}>Export to spreadsheet (CSV)</button>
+        <button className="btn primary push" onClick={report}>Match report (print or PDF)</button>
+        <button className="btn" onClick={() => download(safeFileName(match.name) + '.csv', toCsv(match), 'text/csv')}>Export to spreadsheet (CSV)</button>
       </div>
       {flagged > 0 && <p className="flagtext">{flagged} event{flagged === 1 ? '' : 's'} still to check in Review. These numbers may change.</p>}
 
