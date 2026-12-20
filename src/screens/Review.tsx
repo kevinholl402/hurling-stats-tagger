@@ -7,7 +7,7 @@ import type { Action, Half, Match, MatchEvent, TeamId } from '../lib/types'
 import { ACTIONS, LIMITED, PUCK_RESULTS, SHOTS, SOURCES } from '../lib/types'
 import { tracked } from '../lib/parse'
 import { uid } from '../lib/storage'
-import { fmtTime, isShot, lengthOf, LENGTHS, puckoutDepth, shotDistance } from '../lib/stats'
+import { isShot, matchTime, lengthOf, LENGTHS, puckoutDepth, shotDistance } from '../lib/stats'
 import { attackLabels, describe, eventDot, teamColor } from '../lib/view'
 
 interface Props {
@@ -97,7 +97,7 @@ export default function Review({ match, update, video }: Props) {
 
       <div className="timeline" aria-label="Timeline">
         {shown.map(e => (
-          <button key={e.id} className={'mark' + (e.id === selId ? ' sel' : '')} title={`${fmtTime(e.t)} ${describe(match, e)}`} aria-label={`${fmtTime(e.t)} ${describe(match, e)}`}
+          <button key={e.id} className={'mark' + (e.id === selId ? ' sel' : '')} title={`${matchTime(match, e.half, e.t)} ${describe(match, e)}`} aria-label={`${matchTime(match, e.half, e.t)} ${describe(match, e)}`}
             style={{ left: `calc(${Math.min(e.t / lastT, 1)} * (100% - 16px) + 2px)`, background: e.flags.length ? '#e07a1f' : teamColor(match, e.team) }} onClick={() => pick(e)} />
         ))}
       </div>
@@ -116,7 +116,7 @@ export default function Review({ match, update, video }: Props) {
             {sel ? (
               <>
                 <div className="row between center">
-                  <strong className="big mono">{fmtTime(sel.t)}</strong>
+                  <strong className="big mono">{matchTime(match, sel.half, sel.t)}</strong>
                   <span className="muted small">{where}</span>
                 </div>
                 {sel.said && <p className="said">“{sel.said}”</p>}
@@ -171,7 +171,7 @@ export default function Review({ match, update, video }: Props) {
           <div className="list">
             {shown.map(e => (
               <button key={e.id} className={'listrow' + (e.id === selId ? ' sel' : '')} onClick={() => pick(e)}>
-                <span className="mono muted">{fmtTime(e.t)}</span>
+                <span className="mono muted">{matchTime(match, e.half, e.t)}</span>
                 <span className="swatch" style={{ background: e.flags.length ? '#e07a1f' : teamColor(match, e.team) }} />
                 <span className="grow ellipsis">{describe(match, e)}</span>
                 {e.flags.length > 0 && <span className="flagtext bold small">CHECK</span>}

@@ -58,6 +58,8 @@ export interface Match {
   videoName: string
   /** A YouTube link, kept with the match so it reopens without choosing a file. */
   videoUrl?: string
+  /** Video time (seconds) of the throw-in for each half, so tags show the match clock. */
+  throwIn?: Partial<Record<Half, number>>
   events: MatchEvent[]
 }
 

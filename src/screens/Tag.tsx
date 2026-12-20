@@ -13,7 +13,7 @@ import { listen, speechSupported } from '../lib/speech'
 import type { Listener } from '../lib/speech'
 import { uid } from '../lib/storage'
 import { attackLabels, describe, eventDot } from '../lib/view'
-import { fmtTime, teamStats } from '../lib/stats'
+import { fmtTime, matchTime, teamStats } from '../lib/stats'
 
 interface Props {
   match: Match
@@ -172,6 +172,12 @@ export default function Tag({ match, update, video, pickVideo, setLink, done }: 
     ['Turnovers won', dash(A.tracked, A.turnoversWon), dash(B.tracked, B.turnoversWon)],
   ]
 
+  const start = match.throwIn?.[half]
+  function markThrowIn() {
+    const t = vt()
+    update(m => ({ ...m, throwIn: { ...m.throwIn, [half]: t } }))
+  }
+
   function undo() {
     const last = [...match.events].reverse().find(e => e.half === half)
     if (!last) return
@@ -199,7 +205,21 @@ export default function Tag({ match, update, video, pickVideo, setLink, done }: 
           <div className="seg" role="group" aria-label="Half">
             {([1, 2] as Half[]).map(h => <button key={h} className={half === h ? 'on' : ''} aria-pressed={half === h} onClick={() => setHalf(h)}>{h === 1 ? '1st half' : '2nd half'}</button>)}
           </div>
-          <span className="clock">{fmtTime(now)}</span>
+          <span className="clock" title={start === undefined ? 'Video time' : `Video time ${fmtTime(now)}`}>{matchTime(match, half, now)}</span>
+        </div>
+        <div className={'card row gap center wrap' + (start === undefined ? ' attention' : '')}>
+          {start === undefined ? (
+            <>
+              <span className="grow small">Play to the <strong>{half === 1 ? '1st' : '2nd'} half throw-in</strong>, pause on it and mark it, so tags show the match clock instead of the video time.</span>
+              <button className="btn primary" onClick={markThrowIn} disabled={!video}>⚑ Mark {half === 1 ? '1st' : '2nd'} half throw-in</button>
+            </>
+          ) : (
+            <>
+              <span className="grow small">{half === 1 ? '1st' : '2nd'} half throw-in at video {fmtTime(start)}. Clock shows match time.</span>
+              <button className="btn small" onClick={() => vid.current?.seek(start)}>Go to throw-in</button>
+              <button className="btn small" onClick={markThrowIn}>Set to now</button>
+            </>
+          )}
         </div>
         <div className="card mic">
           <button className={'btn ' + (mic ? 'live' : 'primary')} onClick={toggleMic} aria-pressed={mic}>{mic ? '● Mic on: tap to stop' : '🎙 Start microphone'}</button>
@@ -238,7 +258,7 @@ export default function Tag({ match, update, video, pickVideo, setLink, done }: 
           {recent.length === 0 && <p className="muted">Nothing tagged in this half yet.</p>}
           {recent.slice(0, 40).map(e => (
             <div key={e.id} className={'feeditem' + (e.flags.length ? ' flagged' : '')}>
-              <span className="muted small mono">{fmtTime(e.t)}</span>
+              <span className="muted small mono">{matchTime(match, e.half, e.t)}</span>
               <span className="grow">{e.said ? `“${e.said}”` : describe(match, e)}<br /><span className="small muted">{e.said ? describe(match, e) : ''}{e.flags.length ? ' · check in Review' : ''}</span></span>
             </div>
           ))}

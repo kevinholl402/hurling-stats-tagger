@@ -167,8 +167,16 @@ function csvCell(v: unknown): string {
   return /[",\n]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe
 }
 
+/** Match clock for a video time: time since that half's throw-in, or the video time if no throw-in is marked. */
+export function matchTime(match: Match, half: Half, t: number): string {
+  const start = match.throwIn?.[half]
+  if (start === undefined) return fmtTime(t)
+  const d = t - start
+  return d < 0 ? '-' + fmtTime(-d) : fmtTime(d)
+}
+
 export function toCsv(match: Match): string {
-  const head = ['half', 'video_time', 'team', 'number', 'player', 'action', 'detail', 'x_m', 'y_m', 'metres_to_goal', 'said', 'how', 'to_check']
+  const head = ['half', 'match_time', 'video_time', 'team', 'number', 'player', 'action', 'detail', 'x_m', 'y_m', 'metres_to_goal', 'said', 'how', 'to_check']
   const lines = [head.join(',')]
   const sorted = [...match.events].sort((a, b) => a.half - b.half || a.t - b.t)
   for (const e of sorted) {
@@ -176,7 +184,7 @@ export function toCsv(match: Match): string {
     const p = team && e.num !== null ? team.players.find(x => x.num === e.num) : null
     const d = isShot(e) ? shotDistance(match, e) : null
     lines.push([
-      e.half, fmtTime(e.t), team?.name ?? '', e.num ?? '', p?.name ?? '', e.action ?? '', e.detail,
+      e.half, match.throwIn?.[e.half] === undefined ? '' : matchTime(match, e.half, e.t), fmtTime(e.t), team?.name ?? '', e.num ?? '', p?.name ?? '', e.action ?? '', e.detail,
       e.x === null ? '' : e.x.toFixed(1), e.y === null ? '' : e.y.toFixed(1), d === null ? '' : d.toFixed(0),
       e.said, e.origin, e.flags.join(' | '),
     ].map(csvCell).join(','))

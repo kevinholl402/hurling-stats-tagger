@@ -44,3 +44,16 @@ describe('stats', () => {
     expect(parseSheet('1 Darach Fahy\n14. Aaron Gillane\nrubbish')).toEqual([{ num: 1, name: 'Darach Fahy' }, { num: 14, name: 'Aaron Gillane' }])
   })
 })
+
+describe('matchTime', () => {
+  it('counts from the throw-in of each half', async () => {
+    const { matchTime } = await import('../lib/stats')
+    const { newMatch } = await import('../lib/storage')
+    const m = { ...newMatch(), throwIn: { 1: 192, 2: 2700 } }
+    expect(matchTime(m, 1, 192)).toBe('0:00')
+    expect(matchTime(m, 1, 192 + 754)).toBe('12:34')
+    expect(matchTime(m, 1, 180)).toBe('-0:12')
+    expect(matchTime(m, 2, 2760)).toBe('1:00')
+    expect(matchTime(newMatch(), 1, 75)).toBe('1:15')
+  })
+})
