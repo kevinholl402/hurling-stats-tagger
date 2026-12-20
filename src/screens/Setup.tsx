@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { VideoSource } from '../lib/video'
 import VideoChooser from '../components/VideoChooser'
 import TaughtWords from '../components/TaughtWords'
+import ClaudeSettingsCard from '../components/ClaudeSettingsCard'
+import type { ClaudeSettings } from '../lib/claude'
 import type { Taught } from '../lib/parse'
 import type { Match, TeamId } from '../lib/types'
 import { readSaved } from '../lib/backup'
@@ -17,6 +19,8 @@ interface Props {
   setLink: (link: string) => boolean
   taught: Taught[]
   setTaught: (fn: (t: Taught[]) => Taught[]) => void
+  claude: ClaudeSettings
+  setClaude: (s: ClaudeSettings) => void
   select: (id: string) => void
   create: () => void
   restore: (matches: Match[], taught: Taught[]) => void
@@ -34,7 +38,7 @@ export function parseSheet(text: string): { num: number; name: string }[] {
   return out
 }
 
-export default function Setup({ match, matches, update, video, pickVideo, setLink, taught, setTaught, select, create, restore, remove, go }: Props) {
+export default function Setup({ match, matches, update, video, pickVideo, setLink, taught, setTaught, claude, setClaude, select, create, restore, remove, go }: Props) {
   const [paste, setPaste] = useState<Record<TeamId, string>>({ A: '', B: '' })
   const [msg, setMsg] = useState('')
 
@@ -163,8 +167,10 @@ export default function Setup({ match, matches, update, video, pickVideo, setLin
         <h3>Words it keeps mishearing</h3>
         <p className="muted small">Teach it once and it remembers for every match. You can also do this from Review when a call came out wrong.</p>
         <TaughtWords taught={taught} setTaught={setTaught} />
-        <button className="btn primary" style={{ marginTop: 14 }} onClick={go}>Go to tagging</button>
       </section>
+
+      <ClaudeSettingsCard s={claude} set={setClaude} />
+      <button className="btn primary" style={{ alignSelf: 'flex-start' }} onClick={go}>Go to tagging</button>
     </div>
   )
 }

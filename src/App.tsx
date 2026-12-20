@@ -8,6 +8,8 @@ import { youtubeId } from './lib/video'
 import InstallButton from './components/InstallButton'
 import BackupStatus from './components/BackupStatus'
 import { useBackup } from './lib/useBackup'
+import { loadClaude, saveClaude } from './lib/claude'
+import type { ClaudeSettings } from './lib/claude'
 import type { Match as SavedMatch } from './lib/types'
 import Setup from './screens/Setup'
 import Tag from './screens/Tag'
@@ -29,6 +31,8 @@ export default function App() {
   const [taught, setTaught] = useState<Taught[]>(loadTaught)
   useEffect(() => saveTaught(taught), [taught])
   const backup = useBackup(matches, taught)
+  const [claude, setClaude] = useState<ClaudeSettings>(loadClaude)
+  useEffect(() => saveClaude(claude), [claude])
 
   const match = useMemo(() => matches.find(m => m.id === currentId) ?? matches[0], [matches, currentId])
 
@@ -87,7 +91,7 @@ export default function App() {
       </header>
       <main className="screen">
         {screen === 'setup' && (
-          <Setup match={match} matches={matches} update={update} video={video} pickVideo={pickVideo} setLink={setLink} taught={taught} setTaught={setTaught}
+          <Setup match={match} matches={matches} update={update} video={video} pickVideo={pickVideo} setLink={setLink} taught={taught} setTaught={setTaught} claude={claude} setClaude={setClaude}
             select={id => setCurrentId(id)}
             create={() => { const m = newMatch(); setMatches(l => [m, ...l]); setCurrentId(m.id) }}
             restore={(list: SavedMatch[], words) => {
@@ -98,8 +102,8 @@ export default function App() {
             remove={id => setMatches(l => { const rest = l.filter(m => m.id !== id); const next = rest.length ? rest : [newMatch()]; setCurrentId(next[0].id); return next })}
             go={() => setScreen('tag')} />
         )}
-        {screen === 'tag' && <Tag match={match} update={update} taught={taught} backup={backup} video={video} pickVideo={pickVideo} setLink={setLink} done={() => setScreen('review')} />}
-        {screen === 'review' && <Review match={match} update={update} video={video} taught={taught} setTaught={setTaught} backup={backup} />}
+        {screen === 'tag' && <Tag match={match} update={update} taught={taught} backup={backup} claude={claude} video={video} pickVideo={pickVideo} setLink={setLink} done={() => setScreen('review')} />}
+        {screen === 'review' && <Review match={match} update={update} video={video} taught={taught} setTaught={setTaught} backup={backup} claude={claude} />}
         {screen === 'stats' && <Stats match={match} report={() => setScreen('report')} />}
         {screen === 'report' && <Report match={match} back={() => setScreen('stats')} />}
       </main>

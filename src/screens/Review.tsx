@@ -2,6 +2,8 @@ import { useRef, useState } from 'react'
 import Pitch from '../components/Pitch'
 import { BackupNudge } from '../components/BackupStatus'
 import type { Backup } from '../lib/useBackup'
+import type { ClaudeSettings } from '../lib/claude'
+import { useClaude } from '../lib/useClaude'
 import VideoPlayer from '../components/VideoPlayer'
 import type { PlayerHandle } from '../components/VideoPlayer'
 import type { VideoSource } from '../lib/video'
@@ -19,19 +21,21 @@ interface Props {
   video: VideoSource | null
   taught: Taught[]
   backup: Backup
+  claude: ClaudeSettings
   setTaught: (fn: (t: Taught[]) => Taught[]) => void
 }
 
 type Filter = 'all' | 'flagged' | 'shots' | 'puckouts' | 'defence'
 const DEFENCE: Action[] = ['Turnover won', 'Turnover lost', 'Hook', 'Block', 'Tackle']
 
-export default function Review({ match, update, video, taught, setTaught, backup }: Props) {
+export default function Review({ match, update, video, taught, setTaught, backup, claude }: Props) {
   const vid = useRef<PlayerHandle>(null)
   const [half, setHalf] = useState<Half>(1)
   const [filter, setFilter] = useState<Filter>('all')
   const [selId, setSelId] = useState<string | null>(null)
   const [teach, setTeach] = useState<{ heard: string; meant: string } | null>(null)
   const [taughtMsg, setTaughtMsg] = useState('')
+  const ai = useClaude(match, update, taught, claude, false)
 
   const inHalf = [...match.events].filter(e => e.half === half).sort((a, b) => a.t - b.t)
   const flaggedAll = match.events.filter(e => e.flags.length)
@@ -122,8 +126,14 @@ export default function Review({ match, update, video, taught, setTaught, backup
             <button key={id} className={filter === id ? 'on' : ''} aria-pressed={filter === id} onClick={() => setFilter(id)}>{l}</button>
           ))}
         </div>
+        {ai.ready && (ai.unclear > 0 || ai.busy > 0) && (
+          <button className="btn push" onClick={ai.readAll} disabled={ai.busy > 0}>
+            {ai.busy > 0 ? `Claude is reading ${ai.busy}…` : `Ask Claude about ${ai.unclear} unclear call${ai.unclear === 1 ? '' : 's'}`}
+          </button>
+        )}
+        {ai.error && <span className="flagtext small">{ai.error}</span>}
         {flaggedAll.length > 0
-          ? <button className="btn primary push" onClick={nextFlag}>Check next ({flaggedAll.length} left)</button>
+          ? <button className={'btn primary' + (ai.ready && (ai.unclear > 0 || ai.busy > 0) ? '' : ' push')} onClick={nextFlag}>Check next ({flaggedAll.length} left)</button>
           : <span className="push okText bold">Nothing left to check.</span>}
       </div>
 

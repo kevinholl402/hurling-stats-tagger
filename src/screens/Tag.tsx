@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import Pitch from '../components/Pitch'
 import { BackupNudge } from '../components/BackupStatus'
 import type { Backup } from '../lib/useBackup'
+import type { ClaudeSettings } from '../lib/claude'
+import { useClaude } from '../lib/useClaude'
 import VideoPlayer from '../components/VideoPlayer'
 import type { PlayerHandle } from '../components/VideoPlayer'
 import VideoChooser from '../components/VideoChooser'
@@ -23,6 +25,7 @@ interface Props {
   update: (fn: (m: Match) => Match) => void
   taught: Taught[]
   backup: Backup
+  claude: ClaudeSettings
   video: VideoSource | null
   pickVideo: (f: File) => void
   setLink: (link: string) => boolean
@@ -38,7 +41,7 @@ const QUICK: [Action, string][] = [
   ['Tackle', 'Tackle'], ['Free won', 'Free won'], ['Free conceded', 'Free conceded'], ['Saved', 'Shot saved'],
 ]
 
-export default function Tag({ match, update, taught, backup, video, pickVideo, setLink, done }: Props) {
+export default function Tag({ match, update, taught, backup, claude, video, pickVideo, setLink, done }: Props) {
   const vid = useRef<PlayerHandle>(null)
   const [half, setHalf] = useState<Half>(1)
   const [playing, setPlaying] = useState(false)
@@ -55,6 +58,7 @@ export default function Tag({ match, update, taught, backup, video, pickVideo, s
   const listener = useRef<Listener | null>(null)
   const matchRef = useRef(match)
   matchRef.current = match
+  const ai = useClaude(match, update, taught, claude, true)
   const taughtRef = useRef(taught)
   taughtRef.current = taught
 
@@ -238,6 +242,11 @@ export default function Tag({ match, update, taught, backup, video, pickVideo, s
           </div>
         </div>
         {micError && <p className="flagtext" role="alert">{micError}</p>}
+        {ai.ready && (ai.busy > 0 || ai.error || ai.fixed > 0) && (
+          <p className={'small ' + (ai.error ? 'flagtext' : 'muted')} role="status">
+            {ai.error || (ai.busy > 0 ? `Claude is reading ${ai.busy} unclear call${ai.busy === 1 ? '' : 's'}…` : `Claude has filled in ${ai.fixed} unclear call${ai.fixed === 1 ? '' : 's'}.`)}
+          </p>
+        )}
         <div className="card">
           <div className="row between small muted bold"><span>RUNNING TOTALS</span><span><span style={{ color: match.teams.A.color }}>{match.teams.A.short}</span> · <span style={{ color: match.teams.B.color }}>{match.teams.B.short}</span></span></div>
           <div className="totals">
