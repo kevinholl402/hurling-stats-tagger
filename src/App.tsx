@@ -6,6 +6,9 @@ import { scoreline } from './lib/stats'
 import type { VideoSource } from './lib/video'
 import { youtubeId } from './lib/video'
 import InstallButton from './components/InstallButton'
+import BackupStatus from './components/BackupStatus'
+import { useBackup } from './lib/useBackup'
+import type { Match as SavedMatch } from './lib/types'
 import Setup from './screens/Setup'
 import Tag from './screens/Tag'
 import Review from './screens/Review'
@@ -24,6 +27,7 @@ export default function App() {
   const [contrast, setContrast] = useState(false)
   const [taught, setTaught] = useState<Taught[]>(loadTaught)
   useEffect(() => saveTaught(taught), [taught])
+  const backup = useBackup(matches, taught)
 
   const match = useMemo(() => matches.find(m => m.id === currentId) ?? matches[0], [matches, currentId])
 
@@ -72,6 +76,7 @@ export default function App() {
           ))}
         </nav>
         <InstallButton />
+        <BackupStatus b={backup} />
         <button className="btn ghost" aria-pressed={contrast} onClick={() => setContrast(c => !c)}>High contrast {contrast ? 'on' : 'off'}</button>
         <div className="scorebox" aria-label="Score">
           <span style={{ color: match.teams.A.color }}>{match.teams.A.short} {a.text}</span>
@@ -84,12 +89,16 @@ export default function App() {
           <Setup match={match} matches={matches} update={update} video={video} pickVideo={pickVideo} setLink={setLink} taught={taught} setTaught={setTaught}
             select={id => setCurrentId(id)}
             create={() => { const m = newMatch(); setMatches(l => [m, ...l]); setCurrentId(m.id) }}
-            add={m => { setMatches(l => [m, ...l]); setCurrentId(m.id) }}
+            restore={(list: SavedMatch[], words) => {
+              setMatches(l => [...list, ...l.filter(m => !list.some(x => x.id === m.id))])
+              if (list.length) setCurrentId(list[0].id)
+              if (words.length) setTaught(t => [...t.filter(x => !words.some(w => w.heard.toLowerCase() === x.heard.toLowerCase())), ...words])
+            }}
             remove={id => setMatches(l => { const rest = l.filter(m => m.id !== id); const next = rest.length ? rest : [newMatch()]; setCurrentId(next[0].id); return next })}
             go={() => setScreen('tag')} />
         )}
-        {screen === 'tag' && <Tag match={match} update={update} taught={taught} video={video} pickVideo={pickVideo} setLink={setLink} done={() => setScreen('review')} />}
-        {screen === 'review' && <Review match={match} update={update} video={video} taught={taught} setTaught={setTaught} />}
+        {screen === 'tag' && <Tag match={match} update={update} taught={taught} backup={backup} video={video} pickVideo={pickVideo} setLink={setLink} done={() => setScreen('review')} />}
+        {screen === 'review' && <Review match={match} update={update} video={video} taught={taught} setTaught={setTaught} backup={backup} />}
         {screen === 'stats' && <Stats match={match} />}
       </main>
     </div>

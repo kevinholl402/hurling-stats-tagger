@@ -4,7 +4,7 @@ import VideoChooser from '../components/VideoChooser'
 import TaughtWords from '../components/TaughtWords'
 import type { Taught } from '../lib/parse'
 import type { Match, TeamId } from '../lib/types'
-import { importMatch } from '../lib/storage'
+import { readSaved } from '../lib/backup'
 import { download, safeFileName } from '../lib/view'
 import { toCsv } from '../lib/stats'
 
@@ -19,7 +19,7 @@ interface Props {
   setTaught: (fn: (t: Taught[]) => Taught[]) => void
   select: (id: string) => void
   create: () => void
-  add: (m: Match) => void
+  restore: (matches: Match[], taught: Taught[]) => void
   remove: (id: string) => void
   go: () => void
 }
@@ -34,7 +34,7 @@ export function parseSheet(text: string): { num: number; name: string }[] {
   return out
 }
 
-export default function Setup({ match, matches, update, video, pickVideo, setLink, taught, setTaught, select, create, add, remove, go }: Props) {
+export default function Setup({ match, matches, update, video, pickVideo, setLink, taught, setTaught, select, create, restore, remove, go }: Props) {
   const [paste, setPaste] = useState<Record<TeamId, string>>({ A: '', B: '' })
   const [msg, setMsg] = useState('')
 
@@ -71,8 +71,9 @@ export default function Setup({ match, matches, update, video, pickVideo, setLin
 
   async function importFile(f: File) {
     try {
-      add(importMatch(await f.text()))
-      setMsg('Match imported.')
+      const r = readSaved(await f.text())
+      restore(r.matches, r.taught)
+      setMsg(r.backup ? `Backup opened: ${r.matches.length} match${r.matches.length === 1 ? '' : 'es'} restored.` : 'Match imported.')
     } catch (e) {
       setMsg(e instanceof Error ? e.message : 'Could not read that file.')
     }
@@ -87,7 +88,7 @@ export default function Setup({ match, matches, update, video, pickVideo, setLin
           </select>
         </label>
         <button className="btn" onClick={create}>+ New match</button>
-        <label className="btn">Import match file
+        <label className="btn">Open match or backup file
           <input type="file" accept="application/json,.json" hidden onChange={e => e.target.files?.[0] && importFile(e.target.files[0])} />
         </label>
         <button className="btn" onClick={() => download(safeFileName(match.name) + '.json', JSON.stringify(match, null, 2), 'application/json')}>Save match file</button>

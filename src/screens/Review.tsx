@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
 import Pitch from '../components/Pitch'
+import { BackupNudge } from '../components/BackupStatus'
+import type { Backup } from '../lib/useBackup'
 import VideoPlayer from '../components/VideoPlayer'
 import type { PlayerHandle } from '../components/VideoPlayer'
 import type { VideoSource } from '../lib/video'
@@ -16,13 +18,14 @@ interface Props {
   update: (fn: (m: Match) => Match) => void
   video: VideoSource | null
   taught: Taught[]
+  backup: Backup
   setTaught: (fn: (t: Taught[]) => Taught[]) => void
 }
 
 type Filter = 'all' | 'flagged' | 'shots' | 'puckouts' | 'defence'
 const DEFENCE: Action[] = ['Turnover won', 'Turnover lost', 'Hook', 'Block', 'Tackle']
 
-export default function Review({ match, update, video, taught, setTaught }: Props) {
+export default function Review({ match, update, video, taught, setTaught, backup }: Props) {
   const vid = useRef<PlayerHandle>(null)
   const [half, setHalf] = useState<Half>(1)
   const [filter, setFilter] = useState<Filter>('all')
@@ -109,6 +112,7 @@ export default function Review({ match, update, video, taught, setTaught }: Prop
 
   return (
     <div className="review">
+      <BackupNudge b={backup} when="Full time" />
       <div className="row gap wrap center">
         <div className="seg" role="group" aria-label="Half">
           {([1, 2] as Half[]).map(h => <button key={h} className={half === h ? 'on' : ''} aria-pressed={half === h} onClick={() => { setHalf(h); setSelId(null) }}>{h === 1 ? '1st half' : '2nd half'}</button>)}

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Pitch from '../components/Pitch'
+import { BackupNudge } from '../components/BackupStatus'
+import type { Backup } from '../lib/useBackup'
 import VideoPlayer from '../components/VideoPlayer'
 import type { PlayerHandle } from '../components/VideoPlayer'
 import VideoChooser from '../components/VideoChooser'
@@ -20,6 +22,7 @@ interface Props {
   match: Match
   update: (fn: (m: Match) => Match) => void
   taught: Taught[]
+  backup: Backup
   video: VideoSource | null
   pickVideo: (f: File) => void
   setLink: (link: string) => boolean
@@ -35,7 +38,7 @@ const QUICK: [Action, string][] = [
   ['Tackle', 'Tackle'], ['Free won', 'Free won'], ['Free conceded', 'Free conceded'], ['Saved', 'Shot saved'],
 ]
 
-export default function Tag({ match, update, taught, video, pickVideo, setLink, done }: Props) {
+export default function Tag({ match, update, taught, backup, video, pickVideo, setLink, done }: Props) {
   const vid = useRef<PlayerHandle>(null)
   const [half, setHalf] = useState<Half>(1)
   const [playing, setPlaying] = useState(false)
@@ -212,6 +215,7 @@ export default function Tag({ match, update, taught, video, pickVideo, setLink, 
           </div>
           <span className="clock" title={start === undefined ? 'Video time' : `Video time ${fmtTime(now)}`}>{matchTime(match, half, now)}</span>
         </div>
+        {half === 2 && <BackupNudge b={backup} when="Half time" />}
         <div className={'card row gap center wrap' + (start === undefined ? ' attention' : '')}>
           {start === undefined ? (
             <>
