@@ -190,3 +190,6 @@ details > summary { cursor: pointer; font-weight: 600; }
 .iconbtn { min-width: 44px; font-size: 18px; }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--text); text-decoration: underline; font: inherit; cursor: pointer; }
 .slim { margin: 0; }
+.res.W { color: #6fd39a; } .res.L { color: #ff8f8f; } .res.D { color: #ffd166; }
+tr.off td { opacity: .45; }
+.season .totals { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }

@@ -23,12 +23,13 @@ interface Props {
   backup: Backup
   claude: ClaudeSettings
   setTaught: (fn: (t: Taught[]) => Taught[]) => void
+  finish: () => void
 }
 
 type Filter = 'all' | 'flagged' | 'shots' | 'puckouts' | 'defence'
 const DEFENCE: Action[] = ['Turnover won', 'Turnover lost', 'Hook', 'Block', 'Tackle']
 
-export default function Review({ match, update, video, taught, setTaught, backup, claude }: Props) {
+export default function Review({ match, update, video, taught, setTaught, backup, claude, finish }: Props) {
   const vid = useRef<PlayerHandle>(null)
   const [half, setHalf] = useState<Half>(1)
   const [filter, setFilter] = useState<Filter>('all')
@@ -134,7 +135,13 @@ export default function Review({ match, update, video, taught, setTaught, backup
         {ai.error && <span className="flagtext small">{ai.error}</span>}
         {flaggedAll.length > 0
           ? <button className={'btn primary' + (ai.ready && (ai.unclear > 0 || ai.busy > 0) ? '' : ' push')} onClick={nextFlag}>Check next ({flaggedAll.length} left)</button>
-          : <span className="push okText bold">Nothing left to check.</span>}
+          : <span className="push okText bold">✓ Nothing left to check.</span>}
+        {match.events.length > 0 && (
+          <button className={'btn ' + (flaggedAll.length ? '' : 'primary')} onClick={finish}
+            title={flaggedAll.length ? `${flaggedAll.length} still to check. You can come back to them.` : undefined}>
+            Finished: see stats and report →
+          </button>
+        )}
       </div>
 
       {shown.length > 0 && <div className="timeline" aria-label="Timeline">

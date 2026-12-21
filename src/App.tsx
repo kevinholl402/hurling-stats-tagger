@@ -16,8 +16,9 @@ import Tag from './screens/Tag'
 import Review from './screens/Review'
 import Stats from './screens/Stats'
 import Report from './screens/Report'
+import Season from './screens/Season'
 
-type Screen = 'setup' | 'tag' | 'review' | 'stats' | 'report'
+type Screen = 'setup' | 'tag' | 'review' | 'stats' | 'report' | 'season'
 
 export default function App() {
   const [matches, setMatches] = useState<Match[]>(() => {
@@ -66,7 +67,7 @@ export default function App() {
     [ytId, file])
 
   const a = scoreline(match.events, 'A'), b = scoreline(match.events, 'B')
-  const tabs: [Screen, string][] = [['setup', 'Setup'], ['tag', 'Tag video'], ['review', 'Review'], ['stats', 'Stats']]
+  const tabs: [Screen, string][] = [['setup', 'Setup'], ['tag', 'Tag video'], ['review', 'Review'], ['stats', 'Stats'], ['season', 'Season']]
 
   return (
     <div className={'app' + (contrast ? ' contrast' : '')}>
@@ -103,8 +104,9 @@ export default function App() {
             go={() => setScreen('tag')} />
         )}
         {screen === 'tag' && <Tag match={match} update={update} taught={taught} backup={backup} claude={claude} video={video} pickVideo={pickVideo} setLink={setLink} done={() => setScreen('review')} />}
-        {screen === 'review' && <Review match={match} update={update} video={video} taught={taught} setTaught={setTaught} backup={backup} claude={claude} />}
+        {screen === 'review' && <Review match={match} update={update} video={video} taught={taught} setTaught={setTaught} backup={backup} claude={claude} finish={() => setScreen('stats')} />}
         {screen === 'stats' && <Stats match={match} report={() => setScreen('report')} />}
+        {screen === 'season' && <Season matches={matches} open={id => { setCurrentId(id); setScreen('stats') }} />}
         {screen === 'report' && <Report match={match} back={() => setScreen('stats')} />}
       </main>
     </div>
