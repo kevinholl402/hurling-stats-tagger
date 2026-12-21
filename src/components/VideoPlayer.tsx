@@ -17,6 +17,8 @@ interface Props {
   source: VideoSource
   controls?: boolean
   muted?: boolean
+  /** Open the video at this point (seconds) instead of the start. */
+  startAt?: number
   onPlaying?: (playing: boolean) => void
   ref?: Ref<PlayerHandle>
 }
@@ -65,12 +67,16 @@ const YT_ERRORS: Record<number, string> = {
   153: 'YouTube needs the app opened from its web address, not a saved file.',
 }
 
-export default function VideoPlayer({ source, controls = false, muted = false, onPlaying, ref }: Props) {
+export default function VideoPlayer({ source, controls = false, muted = false, startAt = 0, onPlaying, ref }: Props) {
   const vid = useRef<HTMLVideoElement>(null)
   const holder = useRef<HTMLDivElement>(null)
   const yt = useRef<YTPlayer | null>(null)
   const ytReady = useRef(false)
-  const lastT = useRef(0)
+  const lastT = useRef(startAt)
+  const startRef = useRef(startAt)
+  startRef.current = startAt
+  // A seek or play asked for before YouTube was ready.
+  const pending = useRef<{ seek: boolean; play: boolean }>({ seek: false, play: false })
   const [error, setError] = useState('')
   const mutedRef = useRef(muted)
   mutedRef.current = muted
@@ -80,15 +86,20 @@ export default function VideoPlayer({ source, controls = false, muted = false, o
   useImperativeHandle(ref, () => ({
     time: () => {
       if (source.kind === 'file') return vid.current?.currentTime ?? 0
-      if (yt.current && ytReady.current) lastT.current = yt.current.getCurrentTime()
+      // Before it first plays, YouTube reports 0 whatever point it is cued to.
+      if (yt.current && ytReady.current && ![-1, 5].includes(yt.current.getPlayerState())) lastT.current = yt.current.getCurrentTime()
       return lastT.current
     },
     seek: t => {
       const to = Math.max(0, t)
       if (source.kind === 'file') { if (vid.current) vid.current.currentTime = to }
-      else if (yt.current && ytReady.current) { yt.current.seekTo(to, true); lastT.current = to }
+      else {
+        lastT.current = to
+        if (yt.current && ytReady.current) yt.current.seekTo(to, true)
+        else pending.current.seek = true
+      }
     },
-    play: () => { if (source.kind === 'file') void vid.current?.play(); else if (ytReady.current) yt.current?.playVideo() },
+    play: () => { if (source.kind === 'file') void vid.current?.play(); else if (ytReady.current) yt.current?.playVideo(); else pending.current.play = true },
     pause: () => { if (source.kind === 'file') vid.current?.pause(); else if (ytReady.current) yt.current?.pauseVideo() },
     toggle: () => {
       if (source.kind === 'file') {
@@ -107,6 +118,7 @@ export default function VideoPlayer({ source, controls = false, muted = false, o
     if (!canEmbedYoutube()) { setError(YT_ERRORS[153]); return }
     setError('')
     let cancelled = false
+    lastT.current = startRef.current
     const el = document.createElement('div')
     holder.current.appendChild(el)
     loadYouTubeApi().then(YT => {
@@ -115,14 +127,20 @@ export default function VideoPlayer({ source, controls = false, muted = false, o
         videoId: ytId,
         width: '100%',
         height: '100%',
-        playerVars: { playsinline: 1, rel: 0, controls: controls ? 1 : 0, disablekb: 1, origin: location.origin },
+        playerVars: { playsinline: 1, rel: 0, controls: controls ? 1 : 0, disablekb: 1, start: Math.floor(startRef.current), origin: location.origin },
         events: {
           onReady: () => {
             ytReady.current = true
             if (mutedRef.current) yt.current?.mute()
-            if (lastT.current) yt.current?.seekTo(lastT.current, true)
+            if (pending.current.seek) yt.current?.seekTo(lastT.current, true)
+            if (pending.current.play) yt.current?.playVideo()
+            pending.current = { seek: false, play: false }
           },
-          onStateChange: (e: { data: number }) => onPlayingRef.current?.(e.data === 1),
+          onStateChange: (e: { data: number }) => {
+            onPlayingRef.current?.(e.data === 1)
+            // Clicking the video moves the keyboard into YouTube's frame; hand it back so the shortcuts keep working.
+            if (!controls && document.activeElement?.tagName === 'IFRAME') (document.activeElement as HTMLElement).blur()
+          },
           onError: (e: { data: number }) => setError(YT_ERRORS[e.data] ?? 'YouTube could not play this video.'),
         },
       })
@@ -144,6 +162,7 @@ export default function VideoPlayer({ source, controls = false, muted = false, o
   if (source.kind === 'file') {
     return (
       <video ref={vid} src={source.url} className="video" controls={controls} muted={muted}
+        onLoadedMetadata={e => { const v = e.currentTarget; if (startAt > 0 && v.currentTime === 0 && startAt < v.duration - 1) v.currentTime = startAt }}
         onPlay={() => onPlaying?.(true)} onPause={() => onPlaying?.(false)}
         onClick={controls ? undefined : () => { const v = vid.current; if (v) { if (v.paused) void v.play(); else v.pause() } }} />
     )

@@ -43,6 +43,8 @@ export interface MatchEvent {
   x: number | null
   y: number | null
   said: string
+  /** The mic's other guesses for a call that could not be read cleanly. */
+  alts?: string[]
   origin: 'voice' | 'button' | 'manual'
   flags: string[]
 }

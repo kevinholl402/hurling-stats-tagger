@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import Pitch from '../components/Pitch'
+import FlowChart from '../components/FlowChart'
+import { matchFlow } from '../lib/flow'
 import type { Match, TeamId } from '../lib/types'
-import { isShot, LENGTHS, playerRows, teamStats, toCsv, ZONES } from '../lib/stats'
+import { isShot, LENGTHS, matchTime, playerRows, teamStats, toCsv, ZONES } from '../lib/stats'
 import type { TeamStats } from '../lib/stats'
-import { attackLabels, download, eventDot, normaliseForMap, safeFileName } from '../lib/view'
+import { attackLabels, download, eventDot, normaliseForMap, playerName, safeFileName } from '../lib/view'
 
-type Tab = 'team' | 'players' | 'shots' | 'puckouts'
+type Tab = 'team' | 'flow' | 'players' | 'shots' | 'puckouts'
 
 export default function Stats({ match, report }: { match: Match; report: () => void }) {
   const [tab, setTab] = useState<Tab>('team')
@@ -32,9 +34,15 @@ export default function Stats({ match, report }: { match: Match; report: () => v
     ['Hooks, blocks and tackles', s => s.hooks + s.blocks + s.tackles, s => String(s.hooks + s.blocks + s.tackles), false],
     ['Frees won', s => s.freesWon, s => String(s.freesWon), false],
     ['Frees conceded', s => s.freesConceded, s => String(s.freesConceded), false],
+    ...(A.saves + B.saves ? [['Saves by the keeper', s => s.saves, s => String(s.saves), false] as Row] : []),
+    ...(A.cards || B.cards ? [['Cards', s => s.cards.replace(/\D/g, '').split('').reduce((n, d) => n + Number(d), 0), s => s.cards || '0', false] as Row] : []),
   ]
 
   const players = playerRows(match, events)
+  // Only take up room for these when there are some.
+  const anySaves = players.some(p => p.saves), anyCards = players.some(p => p.cards)
+  const flow = matchFlow(match)
+  const pts = (n: number) => `${n} point${n === 1 ? '' : 's'}`
   const labels = attackLabels(match, 1)
   const mapEvents = events.map(e => normaliseForMap(match, e))
   const shotDots = mapEvents.filter(e => isShot(e) && (mapTeam === 'both' || e.team === mapTeam)).map(e => eventDot(match, { ...e, flags: [] }, { shapes: true })).filter(d => d !== null)
@@ -44,15 +52,15 @@ export default function Stats({ match, report }: { match: Match; report: () => v
     <div className="stats">
       <div className="row gap wrap center">
         <div className="seg" role="group" aria-label="Stats view">
-          {([['team', 'Team'], ['players', 'Players'], ['shots', 'Shot map'], ['puckouts', 'Puckouts']] as [Tab, string][]).map(([id, l]) => (
+          {([['team', 'Team'], ['flow', 'Match flow'], ['players', 'Players'], ['shots', 'Shot map'], ['puckouts', 'Puckouts']] as [Tab, string][]).map(([id, l]) => (
             <button key={id} className={tab === id ? 'on' : ''} aria-pressed={tab === id} onClick={() => setTab(id)}>{l}</button>
           ))}
         </div>
-        <div className="seg" role="group" aria-label="Half">
+        {tab !== 'flow' && <div className="seg" role="group" aria-label="Half">
           {([[0, 'Full match'], [1, '1st half'], [2, '2nd half']] as [0 | 1 | 2, string][]).map(([h, l]) => (
             <button key={h} className={half === h ? 'on' : ''} aria-pressed={half === h} onClick={() => setHalf(h)}>{l}</button>
           ))}
-        </div>
+        </div>}
         <button className="btn primary push" onClick={report}>Match report (print or PDF)</button>
         <button className="btn" onClick={() => download(safeFileName(match.name) + '.csv', toCsv(match), 'text/csv')}>Export to spreadsheet (CSV)</button>
       </div>
@@ -85,15 +93,48 @@ export default function Stats({ match, report }: { match: Match; report: () => v
         </div>
       )}
 
+      {tab === 'flow' && (flow.scores.length === 0 ? <p className="card muted">No scores tagged yet.</p> : (
+        <>
+          <section className="card col gap">
+            <h3>Running score (goals count as 3)</h3>
+            <FlowChart match={match} flow={flow} />
+            <p className="small muted">Minutes of each half along the bottom. Dots are goals.{match.throwIn?.[1] === undefined || (flow.end > flow.halfAt && match.throwIn?.[2] === undefined) ? ' A half with no throw-in marked is timed from its first tag.' : ''}</p>
+          </section>
+          <div className="totals flowtiles">
+            <div className="tile"><span className="small muted">Biggest lead</span><strong>{flow.biggestLead ? `${match.teams[flow.biggestLead.team].name}, ${pts(flow.biggestLead.by)}` : '–'}</strong></div>
+            <div className="tile"><span className="small muted">Best run without reply</span><strong>{flow.bestRun ? `${match.teams[flow.bestRun.team].name}, ${pts(flow.bestRun.points)} in ${flow.bestRun.scores} score${flow.bestRun.scores === 1 ? '' : 's'}` : '–'}</strong></div>
+            <div className="tile"><span className="small muted">Times the lead changed hands</span><strong>{flow.leadChanges}</strong></div>
+          </div>
+          <div className="grid2">
+            <section className="card col gap">
+              <h3>Points by spell</h3>
+              <table className="table">
+                <thead><tr><th className="left">Spell</th><th>{match.teams.A.short}</th><th>{match.teams.B.short}</th></tr></thead>
+                <tbody>{flow.spells.map(s => <tr key={s.half + s.label}><td className="left">{s.half === 1 ? '1st' : '2nd'} half, {s.label}</td><td className={s.a > s.b ? 'bold' : ''}>{s.a}</td><td className={s.b > s.a ? 'bold' : ''}>{s.b}</td></tr>)}</tbody>
+              </table>
+            </section>
+            <section className="card col gap">
+              <h3>Every score</h3>
+              <div className="scorelist">
+                <table className="table">
+                  <thead><tr><th className="left">Time</th><th className="left">Scorer</th><th className="left">Score</th><th>{match.teams.A.short} – {match.teams.B.short}</th></tr></thead>
+                  <tbody>{flow.scores.map(s => <tr key={s.e.id}><td className="left">{s.e.half === 1 ? '1st' : '2nd'} {matchTime(match, s.e.half, s.e.t)}</td><td className="left"><span className="swatch inline" style={{ background: match.teams[s.team].color }} />{playerName(match, s.team, s.e.num)}</td><td className="left">{s.e.action}{s.e.detail && s.e.detail !== 'Play' ? ` (${s.e.detail})` : ''}</td><td>{s.a} – {s.b}</td></tr>)}</tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </>
+      ))}
+
       {tab === 'players' && (
         <section className="card scrollx">
           {players.length === 0 ? <p className="muted">No player events yet.</p> : (
             <table className="table">
-              <thead><tr><th className="left">Player</th><th>Score</th><th>Shots</th><th>Success</th><th>Wides</th><th>Turnovers won</th><th>Turnovers lost</th><th>Hooks</th><th>Blocks</th><th>Tackles</th><th>Frees won</th><th>Frees conceded</th></tr></thead>
+              <thead><tr><th className="left">Player</th><th>Score</th><th>Shots</th><th>Success</th><th>Wides</th><th>Turnovers won</th><th>Turnovers lost</th><th>Hooks</th><th>Blocks</th><th>Tackles</th><th>Frees won</th><th>Frees conceded</th>{anySaves && <th>Saves</th>}{anyCards && <th>Cards</th>}</tr></thead>
               <tbody>{players.map(r => (
                 <tr key={r.team + r.num}>
                   <td className="left"><span style={{ color: match.teams[r.team].color }} className="bold">{match.teams[r.team].short} {r.num}</span> {r.name}</td>
-                  <td className="bold">{r.score}</td><td>{r.shots}</td><td>{r.success}</td><td>{r.wides}</td><td>{r.turnoversWon}</td><td>{r.turnoversLost}</td><td>{r.hooks}</td><td>{r.blocks}</td><td>{r.tackles}</td><td>{r.freesWon}</td><td>{r.freesConceded}</td>
+                  <td className="bold">{r.score}</td><td>{r.shots}</td><td>{r.success}</td><td>{r.wides}</td><td>{r.turnoversWon}</td><td>{r.turnoversLost}</td><td>{r.hooks}</td><td>{r.blocks}</td><td>{r.tackles}</td><td>{r.freesWon}</td><td>{r.freesConceded}</td>{anySaves && <td>{r.saves}</td>}{anyCards && <td>{r.cards || '–'}</td>}
                 </tr>
               ))}</tbody>
             </table>

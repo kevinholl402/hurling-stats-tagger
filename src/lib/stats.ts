@@ -39,7 +39,15 @@ export function scoreline(events: MatchEvent[], team: TeamId): { goals: number; 
   return { goals, points, text: `${goals}-${String(points).padStart(2, '0')}` }
 }
 
+/** Cards as "1Y 1B 1R", or empty. */
+export function cardsText(events: MatchEvent[]): string {
+  return ([['Yellow card', 'Y'], ['Black card', 'B'], ['Red card', 'R']] as const)
+    .map(([a, l]) => [events.filter(e => e.action === a).length, l] as const).filter(([n]) => n).map(([n, l]) => n + l).join(' ')
+}
+
 export interface TeamStats {
+  saves: number
+  cards: string
   tracked: boolean
   score: string
   total: number
@@ -86,6 +94,8 @@ export function teamStats(match: Match, events: MatchEvent[], team: TeamId): Tea
     if (e.detail === 'Won') l.won++
   }
   return {
+    saves: c('Save'),
+    cards: cardsText(mine),
     tracked: tracked(match, team),
     score: sc.text,
     total: sc.goals * 3 + sc.points,
@@ -124,6 +134,8 @@ export interface PlayerRow {
   tackles: number
   freesWon: number
   freesConceded: number
+  saves: number
+  cards: string
   rank: number
 }
 
@@ -146,6 +158,7 @@ export function playerRows(match: Match, events: MatchEvent[]): PlayerRow[] {
         success: shots.length ? `${Math.round((scores.length / shots.length) * 100)}%` : '–',
         wides: c('Wide'), turnoversWon: c('Turnover won'), turnoversLost: c('Turnover lost'),
         hooks: c('Hook'), blocks: c('Block'), tackles: c('Tackle'), freesWon: c('Free won'), freesConceded: c('Free conceded'),
+        saves: c('Save'), cards: cardsText(mine),
         rank: c('Goal') * 3 + c('Point') + mine.length / 100,
       })
     }

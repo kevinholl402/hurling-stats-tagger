@@ -63,7 +63,8 @@ textarea { height: auto; padding: 8px 10px; width: 100%; }
 .player { display: flex; align-items: center; gap: 6px; background: var(--panel2); border-radius: 8px; padding: 4px 6px; }
 .player .num { font-weight: 800; min-width: 22px; text-align: right; font-variant-numeric: tabular-nums; }
 .player input { flex: 1; min-width: 0; height: 34px; border: 0; background: transparent; color: var(--text); font-size: 14px; }
-details summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+details summary { cursor: pointer; font-weight: 600; }
+details[open]:not(.menu) > summary { margin-bottom: 8px; }
 
 .tag { display: flex; gap: 18px; align-items: flex-start; }
 .side { width: 480px; flex: none; }
@@ -193,3 +194,21 @@ details > summary { cursor: pointer; font-weight: 600; }
 .res.W { color: #6fd39a; } .res.L { color: #ff8f8f; } .res.D { color: #ffd166; }
 tr.off td { opacity: .45; }
 .season .totals { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+
+/* Running score chart: works on the dark app, in high contrast and on the white report */
+.flow { position: relative; }
+.flow { max-width: 1100px; }
+.flow svg { width: 100%; display: block; touch-action: pan-y; }
+.flow-grid { stroke: var(--border); stroke-width: 1; opacity: .6; }
+.flow-half { stroke: var(--muted); stroke-width: 1; }
+.flow-tick { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.flow-end { fill: var(--text); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.flow-goal { stroke: var(--panel); stroke-width: 2; }
+.flow-tip { position: absolute; top: 8px; margin-left: 12px; display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--border); font-size: 13px; pointer-events: none; white-space: nowrap; }
+.flow-tip.before { transform: translateX(-100%); margin-left: -12px; }
+.report { --panel: #fff; --panel2: #fff; --text: #17211b; --muted: #5d6f64; --border: #cfdad3; }
+.stats .flowtiles { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin-top: 0; }
+.stats .flowtiles .tile { background: var(--panel); padding: 12px 16px; }
+.scorelist { max-height: 340px; overflow: auto; }
+.swatch.inline { display: inline-block; margin-right: 8px; }
+.savefail { margin-bottom: 14px; }

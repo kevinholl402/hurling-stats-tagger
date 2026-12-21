@@ -6,6 +6,7 @@ import ClaudeSettingsCard from '../components/ClaudeSettingsCard'
 import type { ClaudeSettings } from '../lib/claude'
 import type { Taught } from '../lib/parse'
 import type { Match, TeamId } from '../lib/types'
+import { parseSheet } from '../lib/sheet'
 import { readSaved } from '../lib/backup'
 import { download, safeFileName } from '../lib/view'
 import { toCsv } from '../lib/stats'
@@ -26,16 +27,6 @@ interface Props {
   restore: (matches: Match[], taught: Taught[]) => void
   remove: (id: string) => void
   go: () => void
-}
-
-/** Reads lines like "1 Darach Fahy" or "14. A. Gillane" into players. */
-export function parseSheet(text: string): { num: number; name: string }[] {
-  const out: { num: number; name: string }[] = []
-  for (const line of text.split(/\r?\n/)) {
-    const m = line.trim().match(/^#?(\d{1,2})[\s.:)\-–]+(.+)$/)
-    if (m) out.push({ num: Number(m[1]), name: m[2].trim() })
-  }
-  return out
 }
 
 export default function Setup({ match, matches, update, video, pickVideo, setLink, taught, setTaught, claude, setClaude, select, create, restore, remove, go }: Props) {
@@ -61,8 +52,8 @@ export default function Setup({ match, matches, update, video, pickVideo, setLin
     })
 
   const applyPaste = (t: TeamId) => {
-    const rows = parseSheet(paste[t])
-    if (!rows.length) { setMsg('No lines like "1 Darach Fahy" found in that text.'); return }
+    const { players: rows, numbered } = parseSheet(paste[t])
+    if (!rows.length) { setMsg('No player names found in that text. Put one player on each line, such as "1 Darach Fahy".'); return }
     update(m => {
       const byNum = new Map(m.teams[t].players.map(p => [p.num, p]))
       for (const r of rows) byNum.set(r.num, { num: r.num, name: r.name })
@@ -71,7 +62,7 @@ export default function Setup({ match, matches, update, video, pickVideo, setLin
     })
     setPaste(p => ({ ...p, [t]: '' }))
     setPasting(p => ({ ...p, [t]: false }))
-    setMsg(`Added ${rows.length} players to ${match.teams[t].name}.`)
+    setMsg(`Added ${rows.length} players to ${match.teams[t].name}.` + (numbered ? '' : ' The list had no numbers, so they are numbered in order. Check them against the jerseys.'))
   }
 
   const track = (id: Match['track']) => update(m => ({ ...m, track: id }))
@@ -104,7 +95,7 @@ export default function Setup({ match, matches, update, video, pickVideo, setLin
         </div>
         {usePaste && (
           <div className="col gap">
-            <span className="small">Paste the team sheet: one player per line, number first.</span>
+            <span className="small">Paste the team sheet, with or without numbers. Clubs in brackets are left out.</span>
             <textarea rows={6} value={paste[t]} placeholder={'1 Nickie Quaid\n2 Seán Finn\n…\n14 Aaron Gillane'} onChange={e => setPaste(p => ({ ...p, [t]: e.target.value }))} />
             <div className="row gap">
               <button className="btn primary" onClick={() => applyPaste(t)} disabled={!paste[t].trim()}>Use these names</button>
@@ -138,7 +129,7 @@ export default function Setup({ match, matches, update, video, pickVideo, setLin
             {matches.map(m => <option key={m.id} value={m.id}>{m.name} · {m.date}</option>)}
           </select>
         </label>
-        <button className="btn" onClick={() => { create(); setStep(0) }}>+ New match</button>
+        <button className="btn" onClick={() => { create(); setStep(0); if (named(match.track === 'B' ? 'B' : 'A')) setMsg(`${match.teams[match.track === 'B' ? 'B' : 'A'].name} and its players are carried over. Check the numbers against the new team sheet.`) }}>+ New match</button>
         <details className="menu">
           <summary className="btn ghost">Files ▾</summary>
           <div className="menupanel col gap">
@@ -228,7 +219,7 @@ export default function Setup({ match, matches, update, video, pickVideo, setLin
           {other && (
             <details className="card">
               <summary>{match.teams[other].name} names (optional, team level only)</summary>
-              <p className="muted small">You only call this team by name: “{match.teams[other].name} point”, “{match.teams[other].name} wide”, “{match.teams[other].name} puckout won”.</p>
+              <p className="muted small">Call this team by name: “{match.teams[other].name} point”, “{match.teams[other].name} wide”, “{match.teams[other].name} puckout won”. If you add names, calling a player counts for the team too.</p>
               {playerCard(other, true)}
             </details>
           )}
@@ -261,7 +252,7 @@ export default function Setup({ match, matches, update, video, pickVideo, setLin
               <TaughtWords taught={taught} setTaught={setTaught} />
               <ClaudeSettingsCard s={claude} set={setClaude} />
               <h3>Calling tips</h3>
-              <p className="muted small">Small slips are fine: it matches names and call words that sound alike (“gill on” → Gillane, “pint” → point, “pocket” → puckout). It knows how Irish names come back from the mic (Gearóid as “Garrett”, Tadhg as “Tiger”, Ó hAilpín as “Halpin”), and a first name works on its own if no teammate shares it. It also listens to the mic's other guesses and picks the one that makes sense. Shots can add where from: “free”, “65”, “sideline”, “penalty”. Puckouts: “won” or “lost”. Defence: “hook”, “block”, “tackle”, “turnover”, “turnover lost”.</p>
+              <p className="muted small">Small slips are fine: it matches names and call words that sound alike (“gill on” → Gillane, “pint” → point, “pocket” → puckout). It knows how Irish names come back from the mic (Gearóid as “Garrett”, Tadhg as “Tiger”, Ó hAilpín as “Halpin”), and a first name works on its own if no teammate shares it. It also listens to the mic's other guesses and picks the one that makes sense. Shots can add where from: “free”, “65”, “sideline”, “penalty”. Puckouts: “won” or “lost”. Say “scratch that” to remove the last tag. Defence: “hook”, “block”, “tackle”, “turnover”, “turnover lost”.</p>
             </div>
           </details>
         </div>

@@ -1,4 +1,4 @@
-import type { MatchEvent } from './types'
+import type { Half, MatchEvent } from './types'
 
 /** How far apart (in real seconds) a spoken call and a tap can be and still pair. */
 export const PAIR_WINDOW_MS = 6000
@@ -8,6 +8,10 @@ export interface PendingCall {
   wall: number
   /** Video time when the words were heard. */
   t: number
+  /** Calls heard in one breath share a group and are used in the order they were said. */
+  group?: number
+  half?: Half
+  alts?: string[]
 }
 
 export interface Waiting {
@@ -16,10 +20,12 @@ export interface Waiting {
   wall: number
 }
 
-/** When a tap lands: the newest unpaired call heard within the window, if any. */
+/** When a tap lands: the newest unpaired call heard within the window, if any. Of several said in one breath, the first. */
 export function callForTap(calls: PendingCall[], now: number): PendingCall | null {
   const recent = calls.filter(c => now - c.wall <= PAIR_WINDOW_MS)
-  return recent.length ? recent[recent.length - 1] : null
+  const last = recent[recent.length - 1]
+  if (!last) return null
+  return (last.group !== undefined && recent.find(c => c.group === last.group)) || last
 }
 
 /** When a call is heard: the oldest tap still waiting within the window, if any. */

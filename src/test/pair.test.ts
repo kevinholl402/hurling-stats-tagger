@@ -18,3 +18,10 @@ describe('pairing calls and taps', () => {
     expect(r.keep.length).toBe(1)
   })
 })
+
+describe('calls said in one breath', () => {
+  it('go to taps in the order they were said', () => {
+    const calls = [{ text: 'old', wall: 9000, t: 9, group: 1 }, { text: 'first', wall: 10000, t: 10, group: 2 }, { text: 'second', wall: 10000, t: 10, group: 2 }]
+    expect(callForTap(calls, 11000)?.text).toBe('first')
+  })
+})

@@ -16,15 +16,16 @@ export function useClaude(match: Match, update: (fn: (m: Match) => Match) => voi
     sent.current.add(e.id)
     setBusy(n => n + 1)
     try {
-      const r = await readCall(settings.apiKey.trim(), match, e.said, taught)
+      const r = await readCall(settings.apiKey.trim(), match, e.said, taught, e.alts)
       if (r) {
         setFixed(n => n + 1)
         update(m => ({
           ...m,
           events: m.events.map(x => {
-            if (x.id !== e.id) return x
+            // Leave it alone if it was fixed by hand while Claude was reading.
+            if (x.id !== e.id || x.said !== e.said || !needsReading(x)) return x
             const keep = x.flags.filter(f => f.startsWith('No tap') || f.startsWith('No call') || f.startsWith('Waiting'))
-            return { ...x, team: r.team ?? x.team, num: r.num, action: r.action ?? x.action, detail: r.action ? r.detail : x.detail, flags: r.confident ? keep : [...keep, CLAUDE_FLAG] }
+            return { ...x, team: r.team ?? x.team, num: r.num ?? (r.team && r.team !== x.team ? null : x.num), action: r.action ?? x.action, detail: r.action ? r.detail : x.detail, flags: r.confident ? keep : [...keep, CLAUDE_FLAG] }
           }),
         }))
       }
