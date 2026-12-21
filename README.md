@@ -9,15 +9,17 @@ Post-match hurling stats from video: watch the match, **say what happened and ta
 Open `dist/index.html` in **Chrome or Edge** (speech recognition needs one of those). Everything stays in your browser; nothing is uploaded except the speech, which the browser sends to its own speech service.
 
 1. **Setup:** name the teams, paste the team sheets (`1 Darach Fahy`, one per line), choose what you're tracking (one team in full, or both), say which way each team attacks in the 1st half, and choose the match video.
-2. **Tag video:** start the microphone, play the video, and for each event say the player and the action (“Gillane point”, “number 9 wide”, “Fahy puckout lost”, “Lynch turnover”, “Byrnes point free”) and tap the pitch. Pause whenever you like. If you'd rather not talk, pick a button first and then tap.
-3. **Review:** work through anything marked to check, watch each moment from the video, fix the player or action, move a dot, add missed events.
-4. **Stats:** team comparison, player table, shot map and puckouts, by half or full match. Export to a spreadsheet (CSV) or save the match file to share or back up.
+2. **Tag video:** start the microphone, play the video, and for each event say the player and the action (“Gillane point”, “number 9 wide”, “Fahy puckout lost”, “Lynch turnover”, “Byrnes point free”) and tap the pitch. Pause whenever you like. Say “scratch that” to remove the last tag. Leave and come back, and the video picks up where you were. If you'd rather not talk, pick a button first and then tap.
+3. **Review:** press **Check next** and each moment plays by itself; Enter accepts it and moves on. You can also fix the player or action, move a dot, add missed events.
+4. **Stats:** team comparison, match flow (running score, runs, points by spell), player table, shot map and puckouts, by half or full match. Export to a spreadsheet (CSV) or save the match file to share or back up.
 
-Keyboard: Space plays and pauses; arrow keys skip 5 seconds (Shift for 1).
+Keyboard while tagging: Space plays and pauses; arrow keys skip 5 seconds (Shift for 1); M mutes. In Review: Enter accepts and moves on, N next, W watch again, Ctrl+Z undo.
 
 ## How a call is understood
 
 `src/lib/parse.ts` reads each call: the action from keywords (point, wide, goal, puckout won/lost, turnover, hook, block, tackle, free won…), the source of a score (free, 65, sideline, penalty), and the player from a surname on the team sheet (allowing small mishearings) or a jersey number. A team tracked at team level keeps only score, wides and puckouts. Anything unclear is marked to check in Review.
+
+The mic is meant to stay on all half, so two calls said in one breath are split (“Gillane point Quaid puckout lost”), and talk with no player, team or action in it is not logged unless a tap has no better call. When teammates share a surname the app asks which one instead of guessing.
 
 Calls and taps pair if they're within 6 seconds of each other, in either order (`src/lib/pair.ts`).
 

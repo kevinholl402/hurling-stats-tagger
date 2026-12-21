@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Pitch from '../components/Pitch'
 import { BackupNudge } from '../components/BackupStatus'
 import type { Backup } from '../lib/useBackup'
@@ -9,10 +9,11 @@ import type { PlayerHandle } from '../components/VideoPlayer'
 import type { VideoSource } from '../lib/video'
 import type { Action, Half, Match, MatchEvent, TeamId } from '../lib/types'
 import { ACTIONS, LIMITED, PUCK_RESULTS, SHOTS, SOURCES } from '../lib/types'
-import { parseCall, tracked } from '../lib/parse'
+import { namesakes, parseCall, tracked } from '../lib/parse'
 import type { Taught } from '../lib/parse'
 import { uid } from '../lib/storage'
 import { isShot, matchTime, lengthOf, LENGTHS, puckoutDepth, shotDistance } from '../lib/stats'
+import { loadSpot } from '../lib/resume'
 import { attackLabels, describe, eventDot, teamColor } from '../lib/view'
 
 interface Props {
@@ -31,7 +32,7 @@ const DEFENCE: Action[] = ['Turnover won', 'Turnover lost', 'Hook', 'Block', 'Ta
 
 export default function Review({ match, update, video, taught, setTaught, backup, claude, finish }: Props) {
   const vid = useRef<PlayerHandle>(null)
-  const [half, setHalf] = useState<Half>(1)
+  const [half, setHalf] = useState<Half>(() => loadSpot(match.id)?.half ?? 1)
   const [filter, setFilter] = useState<Filter>('all')
   const [selId, setSelId] = useState<string | null>(null)
   const [teach, setTeach] = useState<{ heard: string; meant: string } | null>(null)
@@ -50,8 +51,25 @@ export default function Review({ match, update, video, taught, setTaught, backup
   const shown = inHalf.filter(test[filter])
   const sel = match.events.find(e => e.id === selId) ?? null
 
+  // What each change replaced, newest last, so a slip can be taken back. `was` is null for an added event.
+  const [undos, setUndos] = useState<{ id: string; was: MatchEvent | null }[]>([])
+  const record = (id: string, was: MatchEvent | null) => setUndos(l => [...l.slice(-49), { id, was }])
+  function undo() {
+    const last = undos[undos.length - 1]
+    if (!last) return
+    setUndos(l => l.slice(0, -1))
+    const { id, was } = last
+    update(m => ({
+      ...m,
+      events: !was ? m.events.filter(e => e.id !== id)
+        : m.events.some(e => e.id === id) ? m.events.map(e => (e.id === id ? was : e)) : [...m.events, was],
+    }))
+    if (was) { setSelId(id); setHalf(was.half) } else setSelId(null)
+  }
+
   function patch(fn: (e: MatchEvent) => MatchEvent) {
     if (!sel) return
+    record(sel.id, sel)
     update(m => ({ ...m, events: m.events.map(e => (e.id === sel.id ? fn(e) : e)) }))
   }
 
@@ -83,29 +101,80 @@ export default function Review({ match, update, video, taught, setTaught, backup
     setTaughtMsg(`Remembered “${word.heard}” → ${word.meant}.` + (fixed ? ` Re-read ${fixed} call${fixed > 1 ? 's' : ''}.` : ''))
   }
 
+  /** Goes to the next event to check after this one, and plays its moment. */
   function nextFlag() {
-    const list = [...flaggedAll].sort((a, b) => a.half - b.half || a.t - b.t)
-    if (!list.length) return
-    const i = sel ? list.findIndex(e => e.id === sel.id) : -1
-    pick(list[(i + 1) % list.length])
+    const list = flaggedAll.filter(e => e.id !== selId).sort((a, b) => a.half - b.half || a.t - b.t)
+    const e = (sel && list.find(x => x.half > sel.half || (x.half === sel.half && x.t >= sel.t))) || list[0]
+    if (!e) return
+    pick(e)
+    playMoment(e)
   }
 
-  function playMoment() {
-    if (!sel || !vid.current) return
-    vid.current.seek(sel.t - 4)
+  // A moment plays from a few seconds before the tag to just after it, then pauses.
+  const clipEnd = useRef<number | null>(null)
+  function playMoment(e: MatchEvent | null = sel) {
+    if (!e || !vid.current) return
+    vid.current.seek(e.t - 6)
     vid.current.play()
+    clipEnd.current = e.t + 4
   }
+  useEffect(() => {
+    const id = setInterval(() => {
+      const end = clipEnd.current
+      if (end === null || !vid.current) return
+      const t = vid.current.time()
+      // Moved elsewhere by hand: leave it playing.
+      if (t < end - 12 || t > end + 2) clipEnd.current = null
+      else if (t >= end) { clipEnd.current = null; vid.current.pause() }
+    }, 200)
+    return () => clearInterval(id)
+  }, [])
+
+  function looksRight() {
+    if (!sel) return
+    const checking = sel.flags.length > 0
+    if (checking) patch(x => ({ ...x, flags: [] }))
+    if (checking) nextFlag()
+  }
+  function remove() {
+    if (!sel) return
+    const checking = sel.flags.length > 0
+    record(sel.id, sel)
+    update(m => ({ ...m, events: m.events.filter(e => e.id !== sel.id) }))
+    setSelId(null)
+    if (checking) nextFlag()
+  }
+
+  // Keyboard: Enter accepts, N next, W watch, Ctrl+Z undo.
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      const tag = (e.target as HTMLElement)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); undo(); return }
+      if (e.ctrlKey || e.metaKey || e.altKey || tag === 'SELECT') return
+      if (e.key === 'Enter' && tag !== 'BUTTON' && tag !== 'SUMMARY' && sel) { e.preventDefault(); looksRight() }
+      else if (e.code === 'KeyN') nextFlag()
+      else if (e.code === 'KeyW') playMoment()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
 
   function addMissed() {
     const t = vid.current?.time() ?? sel?.t ?? 0
     const e: MatchEvent = { id: uid(), half, t, team: match.track === 'B' ? 'B' : 'A', num: null, action: null, detail: '', x: null, y: null, said: '', origin: 'manual', flags: ['Added by hand. Set the player and action, then tap where it happened.'] }
     update(m => ({ ...m, events: [...m.events, e] }))
+    record(e.id, null)
     setSelId(e.id)
   }
 
   const labels = attackLabels(match, half)
   const dots = shown.map(e => eventDot(match, e, { selected: e.id === selId, dim: !!selId && e.id !== selId })).filter(d => d !== null)
-  const players = sel?.team ? match.teams[sel.team].players : []
+  const players = sel?.team ? [...match.teams[sel.team].players] : []
+  // A number that isn't on the sheet still has to show in the list.
+  if (sel?.num != null && sel.team && !players.some(p => p.num === sel.num)) players.push({ num: sel.num, name: '(not on the team sheet)' })
+  // Teammates with the same surname: offer them as buttons.
+  const which = sel?.said && sel.num === null && sel.flags.some(f => f.startsWith('Which one?')) ? namesakes(sel.said, match, taught) : []
   const teamTracked = sel?.team ? tracked(match, sel.team) : true
   const actions = teamTracked ? ACTIONS : LIMITED
   const shot = !!sel?.action && SHOTS.includes(sel.action)
@@ -185,8 +254,13 @@ export default function Review({ match, update, video, taught, setTaught, backup
                   </div>
                 )}
                 {taughtMsg && <p className="okText small" role="status">{taughtMsg}</p>}
-                <button className="btn" onClick={playMoment} disabled={!video}>▶ Watch this moment</button>
+                <button className="btn" onClick={() => playMoment()} disabled={!video}>▶ Watch this moment</button>
                 {sel.flags.map(f => <p key={f} className="flagtext small">{f}</p>)}
+                {which.length > 0 && (
+                  <div className="row gap wrap" role="group" aria-label="Which player?">
+                    {which.map(p => <button key={p.t + p.num} className="btn primary small" onClick={() => patch(x => ({ ...x, team: p.t, num: p.num, flags: x.flags.filter(f => !f.startsWith('Which one?')) }))}>{p.num} {p.name}</button>)}
+                  </div>
+                )}
                 <div className="row gap">
                   <label className="field grow">Team
                     <select value={sel.team ?? ''} onChange={e => { const t = (e.target.value || null) as TeamId | null; patch(x => ({ ...x, team: t, num: null })) }}>
@@ -227,12 +301,13 @@ export default function Review({ match, update, video, taught, setTaught, backup
                   {video && <button className="btn small" onClick={() => patch(x => ({ ...x, t: vid.current?.time() ?? x.t }))}>Set to video time</button>}
                 </div>
                 <div className="row gap">
-                  <button className="btn ok grow" onClick={() => patch(x => ({ ...x, flags: [] }))}>Looks right</button>
-                  <button className="btn" onClick={() => { update(m => ({ ...m, events: m.events.filter(e => e.id !== sel.id) })); setSelId(null) }}>Delete</button>
+                  <button className="btn ok grow" onClick={looksRight} disabled={!sel.flags.length}>{!sel.flags.length ? '✓ Checked' : flaggedAll.length > 1 ? 'Looks right, next →' : 'Looks right'}</button>
+                  <button className="btn" onClick={remove}>Delete</button>
                 </div>
               </>
-            ) : <p className="muted">Pick an event to check or change it, or press Check next.</p>}
+            ) : <p className="muted">Pick an event to check or change it, or press Check next. Keys: Enter accepts and moves on, N goes to the next, W watches it again, Ctrl+Z undoes.</p>}
           </div>
+          {undos.length > 0 && <button className="btn small ghost" onClick={undo}>↶ Undo last change</button>}
           <div className="list">
             {shown.map(e => (
               <button key={e.id} className={'listrow' + (e.id === selId ? ' sel' : '')} onClick={() => pick(e)}>

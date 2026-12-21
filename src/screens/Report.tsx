@@ -1,4 +1,6 @@
 import Pitch from '../components/Pitch'
+import FlowChart from '../components/FlowChart'
+import { matchFlow } from '../lib/flow'
 import type { Match, TeamId } from '../lib/types'
 import { isShot, LENGTHS, playerRows, teamStats, ZONES } from '../lib/stats'
 import type { TeamStats } from '../lib/stats'
@@ -12,6 +14,8 @@ export default function Report({ match, back }: { match: Match; back: () => void
   const tA = match.teams.A, tB = match.teams.B
   const flagged = ev.filter(e => e.flags.length).length
   const players = playerRows(match, ev)
+  const anySaves = players.some(p => p.saves), anyCards = players.some(p => p.cards)
+  const flow = matchFlow(match)
   const scorers = players.filter(p => p.score !== '0-0')
   const pct = (n: number | null) => (n === null ? '–' : n + '%')
   const puck = (s: TeamStats) => (s.puckouts ? `${s.puckoutsWon}/${s.puckouts} (${Math.round((s.puckoutsWon / s.puckouts) * 100)}%)` : '–')
@@ -30,6 +34,9 @@ export default function Report({ match, back }: { match: Match; back: () => void
     ['Frees won / conceded', dash(A.tracked, `${A.freesWon} / ${A.freesConceded}`), dash(B.tracked, `${B.freesWon} / ${B.freesConceded}`)],
   ]
 
+  if (A.saves || B.saves) rows.push(['Saves by the keeper', dash(A.tracked, A.saves), dash(B.tracked, B.saves)])
+  if (A.cards || B.cards) rows.push(['Cards', dash(A.tracked, A.cards || '0'), dash(B.tracked, B.cards || '0')])
+
   // A few plain-English points for the manager, from the numbers alone.
   const notes: string[] = []
   for (const [t, s, o] of [['A', A, B], ['B', B, A]] as [TeamId, TeamStats, TeamStats][]) {
@@ -44,6 +51,9 @@ export default function Report({ match, back }: { match: Match; back: () => void
   }
   const top = scorers[0]
   if (top) notes.unshift(`Top scorer: ${top.name} (${match.teams[top.team].short}) ${top.score}.`)
+
+  if (flow.bestRun && flow.bestRun.scores >= 3) notes.push(`Best run: ${match.teams[flow.bestRun.team].name} with ${flow.bestRun.points} points without reply.`)
+  if (flow.leadChanges) notes.push(`The lead changed hands ${flow.leadChanges === 1 ? 'once' : `${flow.leadChanges} times`}.`)
 
   const labels = attackLabels(match, 1)
   const mapped = ev.map(e => normaliseForMap(match, e))
@@ -109,15 +119,22 @@ export default function Report({ match, back }: { match: Match; back: () => void
           </section>
         </div>
 
-        {players.length > 0 && (
+        {flow.scores.length > 0 && (
           <section className="rp-break">
+            <h2>Running score (goals count as 3)</h2>
+            <FlowChart match={match} flow={flow} />
+          </section>
+        )}
+
+        {players.length > 0 && (
+          <section className={flow.scores.length ? undefined : 'rp-break'}>
             <h2>Players</h2>
             <table className="rp-table rp-players">
-              <thead><tr><th className="left">Player</th><th>Score</th><th>Shots</th><th>Success</th><th>Wides</th><th>T/O won</th><th>T/O lost</th><th>Hooks</th><th>Blocks</th><th>Tackles</th><th>Frees won</th><th>Frees conc.</th></tr></thead>
+              <thead><tr><th className="left">Player</th><th>Score</th><th>Shots</th><th>Success</th><th>Wides</th><th>T/O won</th><th>T/O lost</th><th>Hooks</th><th>Blocks</th><th>Tackles</th><th>Frees won</th><th>Frees conc.</th>{anySaves && <th>Saves</th>}{anyCards && <th>Cards</th>}</tr></thead>
               <tbody>{players.map(r => (
                 <tr key={r.team + r.num}>
                   <td className="left"><strong style={{ color: match.teams[r.team].color }}>{r.num}</strong> {r.name}</td>
-                  <td><strong>{r.score}</strong></td><td>{r.shots}</td><td>{r.success}</td><td>{r.wides}</td><td>{r.turnoversWon}</td><td>{r.turnoversLost}</td><td>{r.hooks}</td><td>{r.blocks}</td><td>{r.tackles}</td><td>{r.freesWon}</td><td>{r.freesConceded}</td>
+                  <td><strong>{r.score}</strong></td><td>{r.shots}</td><td>{r.success}</td><td>{r.wides}</td><td>{r.turnoversWon}</td><td>{r.turnoversLost}</td><td>{r.hooks}</td><td>{r.blocks}</td><td>{r.tackles}</td><td>{r.freesWon}</td><td>{r.freesConceded}</td>{anySaves && <td>{r.saves}</td>}{anyCards && <td>{r.cards || '–'}</td>}
                 </tr>
               ))}</tbody>
             </table>

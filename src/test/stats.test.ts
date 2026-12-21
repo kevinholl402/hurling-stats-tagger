@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { newMatch } from '../lib/storage'
 import { playerRows, shotDistance, teamStats, toCsv, puckoutDepth, lengthOf } from '../lib/stats'
-import { parseSheet } from '../screens/Setup'
+import { parseSheet } from '../lib/sheet'
 import type { MatchEvent } from '../lib/types'
 
 const ev = (p: Partial<MatchEvent>): MatchEvent => ({ id: Math.random().toString(), half: 1, t: 0, team: 'A', num: 14, action: 'Point', detail: 'Play', x: 130, y: 45, said: '', origin: 'voice', flags: [], ...p })
@@ -41,7 +41,9 @@ describe('stats', () => {
     expect(toCsv(m2)).toContain(`"'=HYPERLINK(""x"")"`)
   })
   it('reads a pasted team sheet', () => {
-    expect(parseSheet('1 Darach Fahy\n14. Aaron Gillane\nrubbish')).toEqual([{ num: 1, name: 'Darach Fahy' }, { num: 14, name: 'Aaron Gillane' }])
+    expect(parseSheet('1 Darach Fahy\n14. Aaron Gillane\nrubbish').players).toEqual([{ num: 1, name: 'Darach Fahy' }, { num: 14, name: 'Aaron Gillane' }])
+    expect(parseSheet('1. N Quaid (Effin); 2. S Finn (Bruff), 3. D Morrissey').players.map(p => p.num + p.name)).toEqual(['1N Quaid', '2S Finn', '3D Morrissey'])
+    expect(parseSheet('Nickie Quaid; Seán Finn, Dan Morrissey,\nBarry Nash')).toMatchObject({ numbered: false, players: [{ num: 1 }, { num: 2, name: 'Seán Finn' }, { num: 3 }, { num: 4, name: 'Barry Nash' }] })
   })
 })
 

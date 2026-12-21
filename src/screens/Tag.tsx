@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Pitch from '../components/Pitch'
 import { BackupNudge } from '../components/BackupStatus'
 import type { Backup } from '../lib/useBackup'
@@ -10,13 +10,14 @@ import VideoChooser from '../components/VideoChooser'
 import type { VideoSource } from '../lib/video'
 import type { Action, Half, Match, MatchEvent, TeamId } from '../lib/types'
 import { SHOTS } from '../lib/types'
-import { bestGuess, parseCall, tracked } from '../lib/parse'
+import { bestGuess, isChatter, isUndo, parseCall, tracked } from '../lib/parse'
 import type { Taught } from '../lib/parse'
-import { callForTap, expired, tapForCall, withoutFlag } from '../lib/pair'
+import { callForTap, expired, PAIR_WINDOW_MS, tapForCall, withoutFlag } from '../lib/pair'
 import type { PendingCall, Waiting } from '../lib/pair'
 import { listen, speechSupported } from '../lib/speech'
 import type { Listener } from '../lib/speech'
 import { uid } from '../lib/storage'
+import { loadSpot, saveSpot, videoKey } from '../lib/resume'
 import { attackLabels, describe, eventDot } from '../lib/view'
 import { fmtTime, matchTime, teamStats } from '../lib/stats'
 
@@ -43,7 +44,13 @@ const QUICK: [Action, string][] = [
 
 export default function Tag({ match, update, taught, backup, claude, video, pickVideo, setLink, done }: Props) {
   const vid = useRef<PlayerHandle>(null)
-  const [half, setHalf] = useState<Half>(1)
+  // Pick up where this match was left: same half, same point in the video.
+  const vkey = videoKey(video)
+  const spot = useMemo(() => loadSpot(match.id), [match.id, vkey])
+  const startAt = spot && spot.video === vkey ? spot.t : 0
+  const [half, setHalf] = useState<Half>(spot?.half ?? 1)
+  const halfRef = useRef(half)
+  halfRef.current = half
   const [playing, setPlaying] = useState(false)
   const [now, setNow] = useState(0)
   const [rate, setRate] = useState(1)
@@ -53,7 +60,14 @@ export default function Tag({ match, update, taught, backup, claude, video, pick
   const [mic, setMic] = useState(false)
   const [muted, setMuted] = useState(false)
   const [heard, setHeard] = useState('')
+  const [understood, setUnderstood] = useState('')
   const [micError, setMicError] = useState('')
+  const [trouble, setTrouble] = useState('')
+  /** Video time when the current call started, so an untapped call is stamped when it was said. */
+  const saidAt = useRef<number | null>(null)
+  /** Recent talk with no call in it, kept only in case a tap turns out to belong to it. */
+  const chatter = useRef<{ text: string; wall: number }[]>([])
+  const closed = useRef(false)
   const calls = useRef<PendingCall[]>([])
   const waiting = useRef<Waiting[]>([])
   const listener = useRef<Listener | null>(null)
@@ -72,9 +86,9 @@ export default function Tag({ match, update, taught, backup, claude, video, pick
     update(m => ({ ...m, events: m.events.map(e => (e.id === id ? fn(e) : e)) }))
   }
 
-  function fromCall(text: string): Pick<MatchEvent, 'team' | 'num' | 'action' | 'detail' | 'flags' | 'said'> {
+  function fromCall(text: string, alts?: string[]): Pick<MatchEvent, 'team' | 'num' | 'action' | 'detail' | 'flags' | 'said' | 'alts'> {
     const p = parseCall(text, matchRef.current, taughtRef.current)
-    return { team: p.team, num: p.num, action: p.action, detail: p.detail, flags: p.flags, said: text }
+    return { team: p.team, num: p.num, action: p.action, detail: p.detail, flags: p.flags, said: text, ...(p.flags.length && alts?.length ? { alts } : {}) }
   }
 
   function onTap(x: number, y: number) {
@@ -93,7 +107,7 @@ export default function Tag({ match, update, taught, backup, claude, video, pick
     const c = callForTap(calls.current, wall)
     if (c) {
       calls.current = calls.current.filter(x => x !== c)
-      addEvent({ id: uid(), half, t, x, y, origin: 'voice', ...fromCall(c.text) })
+      addEvent({ id: uid(), half, t, x, y, origin: 'voice', ...fromCall(c.text, c.alts) })
       return
     }
     const id = uid()
@@ -102,37 +116,85 @@ export default function Tag({ match, update, taught, backup, claude, video, pick
   }
 
   function onCall(guesses: string[]) {
-    const text = bestGuess(guesses, matchRef.current, taughtRef.current).text
-    setHeard(text)
-    const wall = Date.now()
-    const w = tapForCall(waiting.current, wall)
-    if (w) {
-      waiting.current = waiting.current.filter(x => x !== w)
-      const parsed = fromCall(text)
-      patchEvent(w.id, e => ({ ...withoutFlag(e, WAITING), ...parsed, flags: parsed.flags }))
+    const t = saidAt.current ?? vt()
+    saidAt.current = null
+    if (isUndo(guesses[0])) {
+      setHeard(guesses[0])
+      setUnderstood(undo() ? 'Last tag removed' : 'Nothing to undo')
       return
     }
-    calls.current.push({ text, wall, t: vt() })
+    const m = matchRef.current
+    const { calls: heardCalls, text } = bestGuess(guesses, m, taughtRef.current)
+    setHeard(text)
+    const wall = Date.now()
+    const read = heardCalls.map(c => ({ c, p: parseCall(c, m, taughtRef.current) })).filter(x => !isChatter(x.p))
+    if (!read.length) {
+      // Talk with no player, team or action in it. The mic is on all half, so it isn't logged.
+      chatter.current = [...chatter.current.filter(x => wall - x.wall < 3 * PAIR_WINDOW_MS), { text, wall }]
+      setUnderstood('No player or action in that, so not logged')
+      return
+    }
+    setUnderstood(read.map(({ p }) => describe(m, { ...p, action: p.action } as MatchEvent)).join('  +  '))
+    const alts = heardCalls.length === 1 ? guesses.filter(g => g !== text) : undefined
+    for (const { c } of read) {
+      const w = tapForCall(waiting.current, wall)
+      if (w) {
+        waiting.current = waiting.current.filter(x => x !== w)
+        const parsed = fromCall(c, alts)
+        patchEvent(w.id, e => ({ ...withoutFlag(e, WAITING), ...parsed, flags: parsed.flags }))
+      } else if (closed.current) {
+        untapped({ text: c, wall, t, half: halfRef.current, alts })
+      } else calls.current.push({ text: c, wall, t, group: wall, half: halfRef.current, alts })
+    }
+  }
+
+  /** A call nobody tapped for: logged without a position, to place in Review. */
+  function untapped(call: PendingCall) {
+    const parsed = fromCall(call.text, call.alts)
+    addEvent({ id: uid(), half: call.half ?? half, t: call.t, x: null, y: null, origin: 'voice', ...parsed, flags: [...parsed.flags, NO_TAP] })
+  }
+  /** A tap no call came for: keep any talk heard around it, as the best clue to what it was. */
+  function uncalled(w: Waiting) {
+    const near = chatter.current.filter(c => Math.abs(c.wall - w.wall) <= PAIR_WINDOW_MS).pop()
+    patchEvent(w.id, e => {
+      const x = withoutFlag(e, WAITING)
+      return near ? { ...x, ...fromCall(near.text) } : { ...x, flags: [...x.flags, NO_CALL] }
+    })
   }
 
   // Sweep: calls with no tap and taps with no call, once the window has passed.
+  const nowRef = useRef(0)
   useEffect(() => {
+    let n = 0
     const id = setInterval(() => {
       const t = Date.now()
       const c = expired(calls.current, t)
       calls.current = c.keep
-      for (const call of c.gone) {
-        const parsed = fromCall(call.text)
-        addEvent({ id: uid(), half, t: call.t, x: null, y: null, origin: 'voice', ...parsed, flags: [...parsed.flags, NO_TAP] })
-      }
+      c.gone.forEach(untapped)
       const w = expired(waiting.current, t)
       waiting.current = w.keep
-      for (const g of w.gone) patchEvent(g.id, e => ({ ...withoutFlag(e, WAITING), flags: [...withoutFlag(e, WAITING).flags, NO_CALL] }))
-      setNow(vt())
+      w.gone.forEach(uncalled)
+      nowRef.current = vt()
+      setNow(nowRef.current)
+      if (++n % 10 === 0) remember()
     }, 500)
     return () => clearInterval(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [half])
+  }, [half, vkey])
+
+  function remember() {
+    if (vkey && nowRef.current > 0) saveSpot(match.id, { half: halfRef.current, t: nowRef.current, video: vkey })
+  }
+
+  // Leaving this screen: finish off anything still waiting for its other half, and keep the place.
+  const leave = useRef(() => {})
+  leave.current = () => {
+    closed.current = true
+    remember()
+    calls.current.splice(0).forEach(untapped)
+    waiting.current.splice(0).forEach(uncalled)
+  }
+  useEffect(() => { closed.current = false; return () => leave.current() }, [])
 
   function toggleMic() {
     if (mic) {
@@ -140,10 +202,17 @@ export default function Tag({ match, update, taught, backup, claude, video, pick
       listener.current = null
       setMic(false)
       setHeard('')
+      setUnderstood('')
+      setTrouble('')
       return
     }
     setMicError('')
-    const l = listen({ onFinal: onCall, onInterim: s => s && setHeard(s + '…'), onError: msg => { setMicError(msg); setMic(false) } })
+    const l = listen({ onFinal: onCall, onInterim: s => {
+        if (!s) return
+        saidAt.current ??= vt()
+        setHeard(s + '…')
+        setUnderstood('')
+      }, onTrouble: setTrouble, onError: msg => { listener.current = null; setTrouble(''); setMicError(msg); setMic(false) } })
     if (!l) { setMicError('This browser has no built-in speech recognition. Use Chrome or Edge, or tag with the buttons.'); return }
     listener.current = l
     setMic(true)
@@ -154,7 +223,7 @@ export default function Tag({ match, update, taught, backup, claude, video, pick
   const togglePlay = () => vid.current?.toggle()
   const seek = (d: number) => { if (vid.current) { vid.current.seek(vid.current.time() + d); setNow(vid.current.time()) } }
   function cycleRate() {
-    const next = rate === 1 ? 0.5 : rate === 0.5 ? 2 : 1
+    const next = rate === 1 ? 1.5 : rate === 1.5 ? 2 : rate === 2 ? 0.5 : 1
     setRate(next)
     vid.current?.setRate(next)
   }
@@ -163,7 +232,7 @@ export default function Tag({ match, update, taught, backup, claude, video, pick
   useEffect(() => {
     function key(e: KeyboardEvent) {
       const tag = (e.target as HTMLElement)?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return
       if (e.code === 'Space') { e.preventDefault(); togglePlay() }
       else if (e.code === 'ArrowLeft') { e.preventDefault(); seek(e.shiftKey ? -1 : -5) }
       else if (e.code === 'KeyM') { e.preventDefault(); setMuted(m => !m) }
@@ -191,18 +260,24 @@ export default function Tag({ match, update, taught, backup, claude, video, pick
     update(m => ({ ...m, throwIn: { ...m.throwIn, [half]: t } }))
   }
 
-  function undo() {
-    const last = [...match.events].reverse().find(e => e.half === half)
-    if (!last) return
+  /** Takes back the newest thing: a call still waiting for its tap, or else the last tag in this half. */
+  function undo(): boolean {
+    if (calls.current.pop()) return true
+    const last = [...matchRef.current.events].reverse().find(e => e.half === halfRef.current)
+    if (!last) return false
     waiting.current = waiting.current.filter(w => w.id !== last.id)
     update(m => ({ ...m, events: m.events.filter(e => e.id !== last.id) }))
+    return true
   }
+
+  // Well past the length of a half and still tagging the 1st: the switch was probably missed.
+  const overrun = half === 1 && start !== undefined && now - start > 45 * 60
 
   return (
     <div className="tag">
       <section className="col gap grow minw0">
         {video ? (
-          <VideoPlayer ref={vid} source={video} muted={muted} onPlaying={setPlaying} />
+          <VideoPlayer ref={vid} key={vkey} source={video} muted={muted} startAt={startAt} onPlaying={setPlaying} />
         ) : (
           <div className="video empty">
             <p>Choose the match video to start tagging.</p>
@@ -220,6 +295,12 @@ export default function Tag({ match, update, taught, backup, claude, video, pick
           </div>
           <span className="clock" title={start === undefined ? 'Video time' : `Video time ${fmtTime(now)}`}>{matchTime(match, half, now)}</span>
         </div>
+        {overrun && (
+          <div className="card row gap center wrap attention" role="status">
+            <span className="grow small"><strong>Is this the 2nd half?</strong> The clock is past 45 minutes. Switch over so the direction of play and the times stay right.</span>
+            <button className="btn primary" onClick={() => setHalf(2)}>Switch to 2nd half</button>
+          </div>
+        )}
         {half === 2 && match.events.length > 0 && <BackupNudge b={backup} when="Half time" />}
         {start === undefined ? (
           <div className="card row gap center wrap attention">
@@ -234,8 +315,10 @@ export default function Tag({ match, update, taught, backup, claude, video, pick
           <div className="heard">
             <span className="muted small">{mic ? 'Heard:' : speechSupported() ? 'Mic off. Buttons still work.' : 'Speech needs Chrome or Edge. Buttons still work.'}</span>
             <span>{heard}</span>
+            {understood && <span className="small muted" role="status">→ {understood}</span>}
           </div>
         </div>
+        {trouble && <p className="flagtext" role="alert">{trouble}</p>}
         {micError && <p className="flagtext" role="alert">{micError}</p>}
         {ai.ready && (ai.busy > 0 || ai.error || ai.fixed > 0) && (
           <p className={'small ' + (ai.error ? 'flagtext' : 'muted')} role="status">
@@ -252,13 +335,13 @@ export default function Tag({ match, update, taught, backup, claude, video, pick
         </details>
         <details>
           <summary className="small muted">Keyboard shortcuts</summary>
-          <p className="muted small">Space plays and pauses. Arrow keys skip 5 seconds (hold Shift for 1). M mutes the video; it mutes itself when you start the mic. Pause whenever you like: each tag gets the video time of your tap.</p>
+          <p className="muted small">Space plays and pauses. Arrow keys skip 5 seconds (hold Shift for 1). M mutes the video; it mutes itself when you start the mic. Pause whenever you like: each tag gets the video time of your tap. Say “scratch that” to remove the last tag.</p>
         </details>
       </section>
 
       <aside className="col gap side">
         <Pitch dots={recent.slice(0, 12).map(e => eventDot(match, e)).filter(d => d !== null)} onTap={onTap} leftLabel={labels.left} rightLabel={labels.right} />
-        <p className="small">{quick ? <strong>Now tap the pitch where the {quick.toLowerCase()} happened.</strong> : 'Say who and what, then tap where it happened.'}</p>
+        <p className="small">{quick ? <strong>Now tap the pitch where the {quick.toLowerCase()} happened.</strong> : 'Say who and what, then tap where it happened. Say “scratch that” to undo.'}</p>
         <details className="card" open={showButtons || !!quick} onToggle={e => setShowButtons((e.target as HTMLDetailsElement).open)}>
           <summary>Tag with a button instead</summary>
           <div className="col gap" style={{ marginTop: 10 }}>

@@ -1,6 +1,11 @@
 import type { Match, Team } from './types'
 
-const KEY = 'hurling-stats-tagger.matches.v1'
+export const KEY = 'hurling-stats-tagger.matches.v1'
+const CURRENT_KEY = 'hurling-stats-tagger.current'
+
+/** The match that was open last. */
+export const loadCurrent = (): string => { try { return localStorage.getItem(CURRENT_KEY) ?? '' } catch { return '' } }
+export const saveCurrent = (id: string): void => { try { localStorage.setItem(CURRENT_KEY, id) } catch { /* ignore */ } }
 
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
@@ -10,7 +15,20 @@ function blankTeam(name: string, short: string, color: string): Team {
   return { name, short, color, players: Array.from({ length: 15 }, (_, i) => ({ num: i + 1, name: '' })) }
 }
 
-export function newMatch(): Match {
+/** A blank match. Given the last match, it keeps your team: name, colour and players. */
+export function newMatch(last?: Match): Match {
+  const m = blankMatch()
+  if (!last) return m
+  const ours = last.track === 'B' ? 'B' : 'A'
+  const players = last.teams[ours].players
+  if (!players.some(p => p.name.trim())) return m
+  m.teams[ours] = { ...last.teams[ours], players: players.map(p => ({ ...p })) }
+  if (ours === 'B') m.teams.A = blankTeam('Opposition', 'OPP', '#3fae6a')
+  m.track = last.track
+  return m
+}
+
+function blankMatch(): Match {
   return {
     id: uid(),
     name: 'New match',
@@ -33,11 +51,13 @@ export function loadMatches(): Match[] {
   }
 }
 
-export function saveMatches(list: Match[]): void {
+/** Returns false when the browser would not store them (full or blocked). */
+export function saveMatches(list: Match[]): boolean {
   try {
     localStorage.setItem(KEY, JSON.stringify(list))
+    return true
   } catch {
-    // Storage full or blocked: the export button still works.
+    return false
   }
 }
 

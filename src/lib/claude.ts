@@ -27,7 +27,7 @@ export const CLAUDE_FLAG = "Claude's best guess. Check it."
 /** Flags the built-in reader adds when it could not fully read a call. */
 export function needsReading(e: MatchEvent): boolean {
   if (!e.said || e.origin !== 'voice') return false
-  return e.flags.some(f => /Name heard|Number heard|No player|Could not work out/.test(f))
+  return e.flags.some(f => /Name heard|Number heard|No player|Could not work out|Two players|isn't on the team sheet/.test(f))
 }
 
 const SCHEMA = {
@@ -59,19 +59,21 @@ function sheet(match: Match): string {
 export interface ClaudeRead { team: TeamId | null; num: number | null; action: Action | null; detail: string; confident: boolean }
 
 /** Asks Claude what a misheard call meant. Returns null if it could not help. */
-export async function readCall(apiKey: string, match: Match, said: string, taught: Taught[]): Promise<ClaudeRead | null> {
+export async function readCall(apiKey: string, match: Match, said: string, taught: Taught[], alts: string[] = []): Promise<ClaudeRead | null> {
   const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true })
   const words = taught.length ? `\nWords this tagger has taught the app: ${taught.map(t => `"${t.heard}" means "${t.meant}"`).join('; ')}.` : ''
+  const others = alts.length ? `\nIts other guesses, best first: ${alts.map(a => `"${a}"`).join(', ')}.` : ''
   const msg = await client.beta.messages.parse({
-    model: 'claude-opus-5-5',
-    max_tokens: 2000,
+    model: 'claude-opus-5-6',
+    max_tokens: 4000,
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
     output_config: { effort: 'low', format: jsonSchemaOutputFormat(SCHEMA) },
     system: SYSTEM,
-    messages: [{ role: 'user', content: `${sheet(match)}${words}\n\nThe recogniser heard: "${said}"` }],
+    messages: [{ role: 'user', content: `${sheet(match)}${words}\n\nThe recogniser heard: "${said}"${others}` }],
   })
-  if (msg.stop_reason === 'refusal') return null
+  // Refused, or an answer that never fitted the format: leave the call for the person to check.
+  if (msg.stop_reason === 'refusal' || (msg.stop_reason as string) === 'schema_enforcement_failed') return null
   const r = msg.parsed_output as ClaudeRead | null
   if (!r) return null
   // Keep only answers that fit the match.

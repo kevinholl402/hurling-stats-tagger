@@ -1,5 +1,5 @@
 import type { Action, Match, TeamId } from './types'
-import { SHOTS } from './types'
+import { LIMITED, SHOTS } from './types'
 import { fold, nameParts, spokenForms } from './irish'
 
 /** A word or phrase the mic keeps mishearing, and what was really said. */
@@ -25,14 +25,20 @@ const NUMBER_WORDS: Record<string, number> = {
 }
 
 export function normalise(text: string): string {
-  let s = ' ' + text.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9\s-]/g, ' ').replace(/-/g, ' ') + ' '
+  // Fadas come off first: the mic sometimes writes "Seán", and the sheet is folded the same way.
+  let s = ' ' + text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9\s-]/g, ' ').replace(/-/g, ' ') + ' '
   s = s.replace(/\s+/g, ' ')
   s = s.replace(/ sixty five /g, ' 65 ')
   // Longest number phrases first, so "twenty one" is not read as 20 then 1.
   const words = Object.keys(NUMBER_WORDS).sort((a, b) => b.length - a.length)
   for (const w of words) s = s.split(' ' + w + ' ').join(' ' + NUMBER_WORDS[w] + ' ')
+  // "number tree", "number for": after "number" these can only be digits.
+  s = s.replace(/ number (won|to|too|tree|free|for|fore|ate|sick|tin) /g, (_, w: string) => ` number ${NUMBER_SOUNDS[w]} `)
+  s = s.replace(/ (\d{1,2})(st|nd|rd|th) /g, ' $1 ')
   return s
 }
+
+const NUMBER_SOUNDS: Record<string, number> = { won: 1, to: 2, too: 2, tree: 3, free: 3, for: 4, fore: 4, ate: 8, sick: 6, tin: 10 }
 
 /**
  * Common mishearings of the call words. Applied only to words that are not a
@@ -55,7 +61,7 @@ const SOUNDS_LIKE_PAIRS: Record<string, string> = {
   'buck out': 'puckout', 'put out': 'puckout', 'pock out': 'puckout', 'puck out': 'puckout', 'puck outs': 'puckout',
   'turn over': 'turnover', 'torn over': 'turnover', 'turned over': 'turnover', 'tern over': 'turnover',
   'why did': 'wide', 'side lime': 'sideline', 'sign line': 'sideline', 'sideline': 'sideline',
-  'free 1': 'free won', 'free run': 'free won', '3 won': 'free won',
+  'free 1': 'free won', 'free run': 'free won',
 }
 
 const CALL_WORDS = new Set(('point points goal goals wide wides puckout puckouts puck out turnover turnovers hook hooked block blocked tackle tackled ' +
@@ -111,6 +117,8 @@ export function translate(s: string, match: Match, taught: Taught[] = []): strin
     if (h && m) out = out.split(' ' + h + ' ').join(' ' + m + ' ')
   }
   const names = surnames(match)
+  // "3 won" on its own is "free won"; "number 3 won the puckout" is a player.
+  if (!/ (number 3|puck|puckout|pocket|\w+ out) /.test(out)) out = out.replace(/ 3 won /g, ' free won ')
   for (const [h, m] of Object.entries(SOUNDS_LIKE_PAIRS)) out = out.split(' ' + h + ' ').join(' ' + m + ' ')
   out = ' ' + out.trim().split(' ').map(w => (!names.has(w) && SOUNDS_LIKE[w]) || w).join(' ') + ' '
   // Still no action word? Try words that sound like one.
@@ -145,7 +153,10 @@ export function parseAction(s: string): { action: Action | null; detail: string 
   if (has(s, / (yellow) /)) return { action: 'Yellow card', detail: '' }
   if (has(s, / (black card) /)) return { action: 'Black card', detail: '' }
   if (has(s, / (red card|sent off) /)) return { action: 'Red card', detail: '' }
-  if (has(s, / (goal|net|green flag) /)) return { action: 'Goal', detail: src }
+  // "Goal chance", "goal saved", "missed a goal": no goal was scored.
+  const noGoal = has(s, / goal (chance|attempt|effort|shot) /) || has(s, / goal /) && has(s, / (saved|missed|miss|denied) /)
+  if (noGoal && has(s, / (save|saved|saves|stopped|denied) /)) return { action: 'Saved', detail: src }
+  if (!noGoal && has(s, / (goal|net|green flag) /)) return { action: 'Goal', detail: src }
   if (has(s, / (point|points|over the bar|white flag|tapped over|tap over) /)) return { action: 'Point', detail: src }
   if (has(s, / (wide|wides|missed|miss) /)) return { action: 'Wide', detail: src }
   if (has(s, / (post|upright|crossbar) /)) return { action: 'Post', detail: src }
@@ -155,8 +166,8 @@ export function parseAction(s: string): { action: Action | null; detail: string 
   if (has(s, / (hook|hooked|hooks) /)) return { action: 'Hook', detail: '' }
   if (has(s, / (block|blocked|blocks) /)) return { action: 'Block', detail: '' }
   if (has(s, / (tackle|tackled|tackles) /)) return { action: 'Tackle', detail: '' }
-  if (has(s, / (free conceded|conceded a free|gave away a free|fouled him|gave away) /)) return { action: 'Free conceded', detail: '' }
-  if (has(s, / (free won|won a free|fouled|free to|free in) /) || has(s, / free /)) return { action: 'Free won', detail: '' }
+  if (has(s, / (free conceded|conceded|gave away|fouled him|free against|foul by|commits a foul) /)) return { action: 'Free conceded', detail: '' }
+  if (has(s, / (free won|won a free|fouled|foul on|free to|free in) /) || has(s, / free /)) return { action: 'Free won', detail: '' }
   if (has(s, / (save|saved|saves|stopped) /)) return { action: 'Saved', detail: src }
   return { action: null, detail: '' }
 }
@@ -171,42 +182,53 @@ export function levenshtein(a: string, b: string): number {
   return d[m][n]
 }
 
-function teamWords(name: string, short: string): string[] {
-  const w = [name.toLowerCase(), short.toLowerCase()]
-  return w.filter(Boolean)
+/** Words in a club or county name that don't tell one team from another. */
+const COMMON_TEAM_WORDS = new Set('the our team club gaa hurling na saint opposition opponents minors under senior seniors intermediate junior rovers gaels'.split(' '))
+
+/** Finds which team was named: in full, by its short name, or by a word only that team has ("Ballyhale" for Ballyhale Shamrocks). */
+function namedTeam(s: string, match: Match): TeamId | null {
+  const full = (t: TeamId) => [match.teams[t].name, match.teams[t].short].map(n => normalise(n).trim()).filter(Boolean)
+  let hit: TeamId | null = null
+  for (const t of ['A', 'B'] as TeamId[]) if (full(t).some(n => s.includes(' ' + n + ' '))) hit = t
+  if (hit) return hit
+  if (match.track !== 'both' && / (opposition|opponents|opponent) /.test(s)) return match.track === 'A' ? 'B' : 'A'
+  const names = surnames(match)
+  const words = (t: TeamId) => normalise(match.teams[t].name).trim().split(' ').filter(w => w.length >= 4 && !COMMON_TEAM_WORDS.has(w) && !CALL_WORDS.has(w) && !names.has(w))
+  const wa = words('A'), wb = words('B')
+  const heard = s.trim().split(' ')
+  for (const [t, mine, theirs] of [['A', wa, wb], ['B', wb, wa]] as [TeamId, string[], string[]][])
+    if (mine.some(w => !theirs.includes(w) && heard.includes(w))) return t
+  return null
 }
 
 export function tracked(match: Match, t: TeamId) {
   return match.track === 'both' || match.track === t
 }
 
-/** Turns one spoken call into an event's who and what. */
-export function parseCall(text: string, match: Match, taught: Taught[] = []): Parsed {
-  const s = translate(normalise(text), match, taught)
-  const flags: string[] = []
-  let { action, detail } = parseAction(s)
+type Found =
+  | { kind: 'none' }
+  /** One player fits best. `others` means a different player was named just as clearly. */
+  | { kind: 'one'; t: TeamId; num: number; d: number; others: boolean }
+  /** Teammates (or players on both teams) who share the name that was heard. */
+  | { kind: 'shared'; players: { t: TeamId; num: number; name: string }[] }
 
-  // Which team was named?
-  let team: TeamId | null = null
-  for (const t of ['A', 'B'] as TeamId[]) {
-    const tm = match.teams[t]
-    if (teamWords(tm.name, tm.short).some(w => w && s.includes(' ' + w + ' '))) team = t
-  }
-
-  // A surname from a tracked team's sheet?
-  let num: number | null = null
-  const tokens = s.trim().split(' ')
+/** Finds the player a call names, allowing for mishearings. */
+function findPlayer(tokens: string[], match: Match, teams: TeamId[]): Found {
   // Single words, and pairs joined up, since the mic often splits a name ("gill on").
   // Call words ("point", "over the bar") are never read as part of a name.
   const sheet = surnames(match)
   const nameish = (w: string) => (sheet.has(w) || !CALL_WORDS.has(w)) && !/\d/.test(w)
-  const grams: string[] = tokens.filter(nameish)
-  for (let i = 0; i + 1 < tokens.length; i++) if (nameish(tokens[i]) && nameish(tokens[i + 1])) grams.push(tokens[i] + tokens[i + 1])
-  let best: { t: TeamId; num: number; d: number } | null = null
-  const teams = (['A', 'B'] as TeamId[]).filter(t => tracked(match, t) && (!team || team === t))
+  const grams: { g: string; at: number }[] = []
+  tokens.forEach((w, i) => {
+    if (!nameish(w)) return
+    grams.push({ g: w, at: i })
+    if (i + 1 < tokens.length && nameish(tokens[i + 1])) grams.push({ g: w + tokens[i + 1], at: i })
+  })
+  // Each player's best match, and where in the call it was heard.
+  const best = new Map<string, { t: TeamId; num: number; d: number; at: number; g: string }>()
   for (const n of nameForms(match, teams)) {
-    for (const g of grams) {
-      if (g.length < 3 || /\d/.test(g)) continue
+    for (const { g, at } of grams) {
+      if (g.length < 3) continue
       let d = levenshtein(g, n.form)
       const allowed = n.base >= 7 ? 2 : n.base >= 5 ? 1 : 0
       if (d > allowed) {
@@ -217,18 +239,64 @@ export function parseCall(text: string, match: Match, taught: Taught[] = []): Pa
       }
       // A surname wins a tie with a first name.
       const score = d + (n.first ? 0.5 : 0)
-      if (!best || score < best.d) best = { t: n.t, num: n.num, d: score }
+      const k = n.t + n.num, b = best.get(k)
+      if (!b || score < b.d) best.set(k, { t: n.t, num: n.num, d: score, at, g })
     }
   }
-  if (best) {
-    team = best.t
-    num = best.num
-    if (best.d >= 1) flags.push('Name heard slightly differently. Check the player.')
+  if (!best.size) return { kind: 'none' }
+  const min = Math.min(...[...best.values()].map(b => b.d))
+  const top = [...best.values()].filter(b => b.d === min).sort((a, b) => a.at - b.at)
+  const same = top.filter(b => b.at === top[0].at)
+  const others = top.length > same.length
+  if (same.length === 1) return { kind: 'one', t: top[0].t, num: top[0].num, d: min, others }
+
+  // Several players share the name: a first name, an initial or a number in the call settles it.
+  const person = (b: { t: TeamId; num: number }) => match.teams[b.t].players.find(p => p.num === b.num)!
+  const says = (b: { t: TeamId; num: number }) => {
+    const first = nameParts(person(b).name).first
+    return !!first && spokenForms(first).some(f => tokens.includes(f) || (first.length === 1 && tokens.includes(first)))
+  }
+  const byFirst = same.filter(says)
+  const byNumber = same.filter(b => tokens.includes(String(b.num)))
+  const pick = byFirst.length === 1 ? byFirst[0] : byNumber.length === 1 ? byNumber[0] : null
+  if (pick) return { kind: 'one', t: pick.t, num: pick.num, d: min, others }
+  return { kind: 'shared', players: same.map(b => ({ t: b.t, num: b.num, name: person(b).name })) }
+}
+
+/** Turns one spoken call into an event's who and what. */
+export function parseCall(text: string, match: Match, taught: Taught[] = []): Parsed {
+  const s = translate(normalise(text), match, taught)
+  const flags: string[] = []
+  let { action, detail } = parseAction(s)
+
+  // Which team was named?
+  let team = namedTeam(s, match)
+
+  // A name from a tracked team's sheet?
+  let num: number | null = null
+  const tokens = s.trim().split(' ')
+  const teams = (['A', 'B'] as TeamId[]).filter(t => tracked(match, t) && (!team || team === t))
+  const found = findPlayer(tokens, match, teams)
+  if (found.kind === 'one') {
+    team = found.t
+    num = found.num
+    if (found.d >= 1) flags.push('Name heard slightly differently. Check the player.')
+    if (found.others) flags.push('Two players named in one call. Check which one it was.')
+  } else if (found.kind === 'shared') {
+    if (found.players.every(p => p.t === found.players[0].t)) team = found.players[0].t
+    flags.push(`Which one? ${found.players.map(p => `${p.name} (${p.num})`).join(' or ')}. Say the first name or number to tell them apart.`)
+  } else if (!team && match.track !== 'both') {
+    // A name from the other team's (optional) sheet still tells us whose event it is.
+    const other: TeamId = match.track === 'A' ? 'B' : 'A'
+    const o = findPlayer(tokens, match, [other])
+    if (o.kind === 'shared' || (o.kind === 'one' && o.d === 0)) team = other
   }
 
   // A jersey number? Ignore the 65 when it is the shot source.
-  if (num === null) {
-    const nums = tokens.filter(x => /^\d{1,2}$/.test(x)).map(Number).filter(n => !(n === 65 && detail === '65') && n >= 1 && n <= 40)
+  if (num === null && found.kind !== 'shared') {
+    // Distances are not jersey numbers: "free from the 21", "point from 40 metres".
+    const spoken = s.replace(/ (the|from the) (13|14|20|21|45|65)(?= )/g, ' ').replace(/ \d{1,2} (m|metres?|meters?|yards?|yard) /g, ' ')
+    const nums = spoken.trim().split(' ').filter(x => /^\d{1,2}$/.test(x)).map(Number).filter(n => !(n === 65 && detail === '65') && n >= 1 && n <= 40)
     if (nums.length) {
       num = nums[0]
       if (!team) {
@@ -238,32 +306,90 @@ export function parseCall(text: string, match: Match, taught: Taught[] = []): Pa
     }
   }
 
-  if (!team && match.track !== 'both' && num === null && action) {
+  if (num !== null && team && tracked(match, team) && !match.teams[team].players.some(p => p.num === num)) {
+    flags.push(`Number ${num} isn't on the team sheet. Check the number.`)
+  }
+
+  if (!team && match.track !== 'both' && num === null && action && found.kind !== 'shared') {
     flags.push('No player or team heard.')
   }
 
   // A team tracked at team level keeps only the limited set, with no player.
   if (team && !tracked(match, team)) {
     num = null
-  } else if (team && num === null && action) {
+    if (action && !LIMITED.includes(action)) flags.push(`${action} isn't kept for ${match.teams[team].name}. Change the team or delete it.`)
+  } else if (team && num === null && action && found.kind !== 'shared') {
     flags.push('No player named.')
   }
 
   if (!action) flags.push('Could not work out the action.')
-  if (action === 'Saved' && num === 1) action = 'Save'
+  // A keeper's save, not a shot of theirs that was saved.
+  if (action === 'Saved' && (num === 1 || (num === 16 && / saves? /.test(s)))) action = 'Save'
   if (action && !SHOTS.includes(action) && action !== 'Puckout') detail = ''
   return { team, num, action, detail, flags }
 }
 
-/** Of the browser's guesses for one call, picks the one that reads best as a call. */
-export function bestGuess(guesses: string[], match: Match, taught: Taught[] = []): { text: string; parsed: Parsed } {
-  let best: { text: string; parsed: Parsed; score: number } | null = null
+/** The players a call could mean when teammates share the name that was heard. */
+export function namesakes(text: string, match: Match, taught: Taught[] = []): { t: TeamId; num: number; name: string }[] {
+  const s = translate(normalise(text), match, taught)
+  const team = namedTeam(s, match)
+  const teams = (['A', 'B'] as TeamId[]).filter(t => tracked(match, t) && (!team || team === t))
+  const f = findPlayer(s.trim().split(' '), match, teams)
+  return f.kind === 'shared' ? f.players : []
+}
+
+/** True when a call has nothing in it to log: no action, player or team. Usually just talk near the mic. */
+export function isChatter(p: Parsed): boolean {
+  return !p.action && p.num === null && !p.team && !p.flags.some(f => f.startsWith('Which one?'))
+}
+
+const UNDO = /^ (undo|undo that|scratch that|scrap that|cancel that|delete that) $/
+/** "Scratch that" and the like, said on their own. */
+export const isUndo = (text: string) => UNDO.test(normalise(text))
+
+const clean = (p: Parsed) => !!p.action && (p.num !== null || !!p.team) && p.flags.every(f => f.startsWith('Name heard'))
+const alike = (a: Parsed, b: Parsed) => a.action === b.action && a.detail === b.detail && a.num === b.num && a.team === b.team
+
+/**
+ * Splits "Gillane point Quaid puckout lost" into its two calls. With the mic on all
+ * half, the browser often returns two quick calls as one. It only splits where both
+ * sides are a full call (who and what); anything less is left whole.
+ */
+export function splitCalls(text: string, match: Match, taught: Taught[] = []): string[] {
+  const words = text.trim().split(/\s+/)
+  const acts = (part: string) => !!parseAction(translate(normalise(part), match, taught)).action
+  for (let i = words.length - 1; i > 0; i--) {
+    const at = (n: number) => [words.slice(0, n).join(' '), words.slice(n).join(' ')]
+    const [left, right] = at(i)
+    // Cheap check first: long stretches of talk have no action to split on.
+    if (!acts(right) || !acts(left)) continue
+    const l = parseCall(left, match, taught), r = parseCall(right, match, taught)
+    if (!clean(l) || !clean(r)) continue
+    // Give the second call its first name or "number" back, as long as the first call still reads the same.
+    let cut = i
+    while (cut > 1) {
+      const w = normalise(words[cut - 1]).trim()
+      if (w !== 'number' && (CALL_WORDS.has(w) || /\d/.test(w))) break
+      if (!alike(parseCall(at(cut - 1)[0], match, taught), l) || !clean(parseCall(at(cut - 1)[1], match, taught))) break
+      cut--
+    }
+    const [first, second] = at(cut)
+    return [...splitCalls(first, match, taught), second]
+  }
+  return [text.trim()]
+}
+
+/** Of the browser's guesses for one call, picks the one that reads best as a call (or as several). */
+export function bestGuess(guesses: string[], match: Match, taught: Taught[] = []): { text: string; parsed: Parsed; calls: string[] } {
+  let best: { text: string; parsed: Parsed; calls: string[]; score: number } | null = null
   guesses.forEach((text, i) => {
-    const p = parseCall(text, match, taught)
+    const calls = splitCalls(text, match, taught)
+    const all = calls.map(c => parseCall(c, match, taught))
     // Prefer an action and a player; few flags; ties go to the browser's own order.
-    const score = (p.action ? 4 : 0) + (p.num !== null ? 3 : 0) + (p.team ? 1 : 0) - p.flags.length - i * 0.1
-    if (!best || score > best.score) best = { text, parsed: p, score }
+    const each = all.map(p => (p.action ? 4 : 0) + (p.num !== null ? 3 : 0) + (p.team ? 1 : 0) - p.flags.length)
+    const score = each.reduce((a, b) => a + b, 0) / each.length + (calls.length - 1) - i * 0.1
+    if (!best || score > best.score) best = { text, parsed: all[0], calls, score }
   })
-  const b = best as unknown as { text: string; parsed: Parsed } | null
-  return b ?? { text: '', parsed: parseCall('', match, taught) }
+  const b = best as unknown as { text: string; parsed: Parsed; calls: string[] } | null
+  return b ?? { text: '', parsed: parseCall('', match, taught), calls: [] }
 }
